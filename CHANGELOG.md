@@ -6,22 +6,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-13
+
 ### Added
-- Dock profile safety: inline delete confirmation, one-click undo banner, and profile reordering in `Preferences > Dock > Profiles`.
-- Dock customization: configurable icon size (32–72 pt), screen edge position (Bottom, Left, Right), toggles to show or hide Downloads and Trash, and display selection when auto-hide is off.
-- JSON export and import for Flyby settings, Dock profiles, and per-app audio levels in `Preferences > System`.
-- Release notes preview and link to GitHub inside `Preferences > App updates` when an update is available.
-- Per-app volume and mute persistence across launches.
+- Dock profile safety: inline delete confirmation, one-click undo banner, and profile reordering in `Preferences > Dock > Profiles` (#11).
+- Dock customization: configurable icon size (32–72 pt), screen edge position (Bottom, Left, Right), toggles to show or hide Downloads and Trash, and display selection when auto-hide is off (#11).
+- JSON export and import for Flyby settings, Dock profiles, and per-app audio levels in `Preferences > System` (#11).
+- Release notes preview and link to GitHub inside `Preferences > App updates` when an update is available (#10).
+- Per-app volume and mute persistence across launches (#10).
+- GitHub issue forms, PR template, `CHANGELOG.md`, expanded Dock/telemetry unit tests, and release packaging checks in CI (#11).
 
 ### Changed
-- Menu bar title now updates reactively from `SystemMonitorService` at the configured refresh interval instead of a separate 2-second timer.
-- Telemetry collection runs off the main thread with unified `AppSettings.refreshInterval` state.
-- Dock auto-hide uses pointer event monitors while hidden instead of continuous 15 Hz polling.
-- Launch at login state stays synced directly with `SMAppService.mainApp.status`.
-- Auto-updater requires `SHA256SUMS`, validates HTTP 200 responses, and verifies that certificate-signed updates match the installed app's signing certificate.
+- Menu bar title now updates reactively from `SystemMonitorService` at the configured refresh interval instead of a separate 2-second timer (#10).
+- Telemetry collection runs off the main thread with unified `AppSettings.refreshInterval` state (#10).
+- Dock auto-hide uses pointer event monitors while hidden instead of continuous 15 Hz polling (#10).
+- Launch at login state stays synced directly with `SMAppService.mainApp.status` (#10).
+- Auto-updater requires `SHA256SUMS`, validates HTTP 200 responses, and verifies that certificate-signed updates match the installed app's signing certificate (#10).
 
 ### Fixed
-- Quit apps are now removed from the per-app volume mixer and their Core Audio taps are torn down cleanly.
+- Quit apps are now removed from the per-app volume mixer and their Core Audio taps are torn down cleanly (#10).
 
 ## [1.5.0] - 2026-12-13
 
@@ -63,7 +66,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Added
 - Initial release of Flyby for Apple Silicon macOS: CPU, RAM, and thermal state monitoring, Core Audio per-app volume mixer, profile-based Flyby Dock, independent mouse/trackpad scroll direction reverser, and GitHub Releases updater.
 
-[Unreleased]: https://github.com/femitz/flyby/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/femitz/flyby/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/femitz/flyby/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/femitz/flyby/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/femitz/flyby/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/femitz/flyby/compare/v1.2.0...v1.3.0
