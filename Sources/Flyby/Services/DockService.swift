@@ -219,6 +219,18 @@ final class DockService: ObservableObject {
         commit()
     }
 
+    /// Replaces all profiles (e.g. from an imported backup), keeping a valid active profile.
+    func replaceProfiles(_ newProfiles: [DockProfile], activeProfileID preferredActive: UUID?) {
+        guard !newProfiles.isEmpty else { return }
+        profiles = newProfiles
+        if let preferredActive, newProfiles.contains(where: { $0.id == preferredActive }) {
+            activeProfileID = preferredActive
+        } else {
+            activeProfileID = newProfiles[0].id
+        }
+        commit()
+    }
+
     func renameProfile(_ id: UUID, to name: String) {
         update(id) { $0.name = name }
     }

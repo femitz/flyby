@@ -15,6 +15,7 @@ struct PreferencesView: View {
     @State private var sectionsHeight: CGFloat = 0
     /// Held by @State without being observed: a scroll only redraws the indicator, not the sections.
     @State private var scrollMetrics = ScrollMetrics()
+    @State private var backupStatus: FlybyBackupStatus?
 
     private let intervals: [Double] = [1, 2, 5, 10, 30]
 
@@ -175,6 +176,7 @@ struct PreferencesView: View {
                     get: { settings.launchAtLogin },
                     set: { settings.setLaunchAtLogin($0) }
                 ))
+                backupRow
             }
 
             BrandDivider()
@@ -185,6 +187,43 @@ struct PreferencesView: View {
                    updater.availableNotes != nil || updater.availableReleaseURL != nil {
                     releaseNotesBox
                 }
+            }
+        }
+    }
+
+    private var backupRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Button(L10n.exportSettings) {
+                    if let status = FlybyBackup.exportInteractive() {
+                        backupStatus = status
+                    }
+                }
+                .buttonStyle(.plain)
+                .font(Brand.sans(12, .medium))
+                .foregroundStyle(Brand.lua)
+                .frame(maxWidth: .infinity, minHeight: 30)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Brand.orbita, lineWidth: 1))
+                .contentShape(Rectangle())
+
+                Button(L10n.importSettings) {
+                    if let status = FlybyBackup.importInteractive() {
+                        backupStatus = status
+                    }
+                }
+                .buttonStyle(.plain)
+                .font(Brand.sans(12, .medium))
+                .foregroundStyle(Brand.lua)
+                .frame(maxWidth: .infinity, minHeight: 30)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Brand.orbita, lineWidth: 1))
+                .contentShape(Rectangle())
+            }
+            if let status = backupStatus {
+                let isError: Bool = if case .failed = status { true } else { false }
+                Text(L10n.backupStatus(status))
+                    .font(Brand.mono(11))
+                    .foregroundStyle(isError ? Brand.ignicao : Brand.poeira)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }

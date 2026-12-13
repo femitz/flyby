@@ -147,6 +147,32 @@ enum L10n {
     static func iconAccessibility(_ style: String) -> String { tr("Ícone \(style)", "\(style) icon") }
     static var menuBarIcon: String { tr("Ícone na barra de menus", "Menu bar icon") }
     static var launchAtLogin: String { tr("Abrir ao iniciar sessão", "Open at login") }
+    static var exportSettings: String { tr("Exportar…", "Export…") }
+    static var importSettings: String { tr("Importar…", "Import…") }
+    static var exportPanelTitle: String { tr("Exportar configurações do Flyby", "Export Flyby settings") }
+    static var importPanelTitle: String { tr("Importar configurações do Flyby", "Import Flyby settings") }
+    static func backupStatus(_ status: FlybyBackupStatus) -> String {
+        switch status {
+        case .exported:
+            return tr("Configurações exportadas.", "Settings exported.")
+        case .imported:
+            return tr("Configurações importadas.", "Settings imported.")
+        case .failed(let error):
+            return backupError(error)
+        }
+    }
+    private static func backupError(_ error: FlybyBackupError) -> String {
+        switch error {
+        case .invalidFormat:
+            return tr("Arquivo de backup inválido.", "Invalid backup file.")
+        case .unsupportedVersion(let version):
+            return tr("Versão de backup não suportada (\(version)).", "Unsupported backup version (\(version)).")
+        case .emptyProfiles:
+            return tr("O backup não contém perfis do Dock.", "Backup contains no Dock profiles.")
+        case .ioFailed(let message):
+            return tr("Falha ao acessar o arquivo: \(message)", "File access failed: \(message)")
+        }
+    }
     static var language: String { tr("Idioma", "Language") }
     static var appUpdates: String { tr("Atualizações do app", "App updates") }
     static func version(_ value: String) -> String { tr("Versão \(value)", "Version \(value)") }
