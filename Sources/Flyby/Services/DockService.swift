@@ -1,6 +1,9 @@
 import AppKit
 import Combine
+import os
 import SwiftUI
+
+private let dockLog = Logger(subsystem: "com.flyby.menubar", category: "dock")
 
 /// An app pinned to a dock profile. The bundle ID finds the app even after it moves;
 /// the path is the fallback for apps without one.
@@ -81,7 +84,6 @@ final class DockService: ObservableObject {
     private let fixedItems = [DockItem(bundleID: "com.apple.finder", path: "/System/Library/CoreServices/Finder.app")]
 
     private let defaults = UserDefaults.standard
-    private var iconCache: [String: NSImage] = [:]
     private var runningObservation: NSKeyValueObservation?
     private var settingsObservation: AnyCancellable?
 
@@ -353,7 +355,9 @@ final class DockService: ObservableObject {
     func moveToTrash(_ urls: [URL]) {
         NSWorkspace.shared.recycle(urls) { trashed, error in
             DispatchQueue.main.async {
-                if let error { NSLog("Flyby Dock: could not move to Trash: \(error)") }
+                if let error {
+                    dockLog.error("Could not move items to Trash: \(error.localizedDescription, privacy: .public)")
+                }
                 // Only when something really went to the Trash, so the sound means it worked.
                 if !trashed.isEmpty {
                     Self.trashSound?.stop()
@@ -405,7 +409,7 @@ final class DockService: ObservableObject {
         // -128: the user cancelled. -1743: Flyby is not allowed to control Finder.
         guard code != -128 else { return }
         let needsPermission = code == -1743
-        NSLog("Flyby Dock: could not empty the Trash (\(code ?? 0)): \(message ?? "")")
+        dockLog.error("Could not empty the Trash (\(code ?? 0, privacy: .public)): \(message ?? "", privacy: .public)")
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.alertStyle = .warning
@@ -452,7 +456,9 @@ final class DockService: ObservableObject {
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = true
         NSWorkspace.shared.openApplication(at: entry.url, configuration: configuration) { _, error in
-            if let error { NSLog("Flyby Dock: could not open \(entry.name): \(error)") }
+            if let error {
+                dockLog.error("Could not open \(entry.name, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            }
         }
     }
 
@@ -492,11 +498,7 @@ final class DockService: ObservableObject {
     }
 
     private func entry(id: String, url: URL, isRunning: Bool) -> DockEntry {
-        let icon = iconCache[url.path] ?? {
-            let image = NSWorkspace.shared.icon(forFile: url.path)
-            iconCache[url.path] = image
-            return image
-        }()
+        let icon = IconCache.shared.icon(forFile: url.path)
         let name = FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
         return DockEntry(id: id, name: name, url: url, icon: icon, isRunning: isRunning)
     }

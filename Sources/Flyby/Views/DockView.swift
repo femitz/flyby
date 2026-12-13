@@ -496,7 +496,7 @@ private struct DownloadsIcon: View {
     var body: some View {
         Button(action: action) {
             DockIconShell(position: position, showIndicator: false) {
-                Image(nsImage: NSWorkspace.shared.icon(forFile: folder.path))
+                Image(nsImage: IconCache.shared.icon(forFile: folder.path))
                     .resizable()
                     .interpolation(.high)
                     .frame(width: iconSize, height: iconSize)
