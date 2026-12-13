@@ -24,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let settings = AppSettings.shared
     
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Brand.registerFonts()
         if exportIconsIfRequested() || exportInstallerBackgroundIfRequested() { return }
 
         NSApp.appearance = NSAppearance(named: .darkAqua)
@@ -88,12 +89,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             .store(in: &cancellables)
 
-        Publishers.Merge4(
-            settings.$monitorCPU.dropFirst().map { _ in () },
-            settings.$monitorRAM.dropFirst().map { _ in () },
-            settings.$monitorDisk.dropFirst().map { _ in () },
-            settings.$monitorThermal.dropFirst().map { _ in () }
-        )
+        Publishers.MergeMany([
+            settings.$monitorCPU.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            settings.$monitorRAM.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            settings.$monitorDisk.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            settings.$monitorThermal.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            settings.$monitorBattery.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+            settings.$monitorNetwork.dropFirst().map { _ in () }.eraseToAnyPublisher(),
+        ])
         .receive(on: DispatchQueue.main)
         .sink { [weak self] _ in
             self?.service.refreshNow()
@@ -186,6 +189,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             diskFreeBytes: service.diskFreeBytes,
             monitorThermal: settings.monitorThermal,
             thermalState: service.thermalState,
+            monitorBattery: settings.monitorBattery,
+            battery: service.battery,
+            monitorNetwork: settings.monitorNetwork,
+            network: service.network,
             showMenuBarIcon: settings.showMenuBarIcon,
             locale: settings.language.locale
         )

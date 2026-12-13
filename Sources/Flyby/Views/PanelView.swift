@@ -21,6 +21,9 @@ struct PanelView: View {
     @ObservedObject private var appVolume = AppVolumeService.shared
     @ObservedObject private var output = OutputVolumeService.shared
     @ObservedObject private var updater = UpdateService.shared
+    @State private var inspectedMetric: TopProcessMetric?
+    @State private var topProcesses: [ProcessEntry] = []
+    @State private var loadingProcesses = false
 
     private let maxVisibleMixerRows = 6
 
@@ -63,6 +66,9 @@ struct PanelView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     BrandLabel(L10n.telemetry)
                     telemetryRings
+                    if let metric = inspectedMetric {
+                        topProcessesDrawer(for: metric)
+                    }
                 }
                 BrandDivider()
             }
@@ -125,39 +131,43 @@ struct PanelView: View {
         let value: String
         let detail: String
         let fraction: Double
+        let inspectable: TopProcessMetric?
     }
 
     private var metrics: [Metric] {
         var result: [Metric] = []
+        let locale = settings.language.locale
 
         if settings.monitorCPU {
             result.append(Metric(
                 id: "cpu", label: "CPU",
                 value: "\(Int(service.cpuUsage * 100))%",
                 detail: "\(ProcessInfo.processInfo.activeProcessorCount) \(L10n.cores)",
-                fraction: service.cpuUsage
+                fraction: service.cpuUsage,
+                inspectable: .cpu
             ))
         }
 
         if settings.monitorRAM {
-            let locale = settings.language.locale
             let used = service.ramUsedGB.formatted(.number.precision(.fractionLength(1)).locale(locale))
             let total = service.ramTotalGB.formatted(.number.precision(.fractionLength(0)).locale(locale))
             result.append(Metric(
                 id: "ram", label: L10n.memory,
                 value: "\(Int(service.ramUsage * 100))%",
                 detail: "\(used) / \(total) GB",
-                fraction: service.ramUsage
+                fraction: service.ramUsage,
+                inspectable: .memory
             ))
         }
 
         if settings.monitorDisk {
-            let free = DiskInfo.formatStorage(service.diskFreeBytes, locale: settings.language.locale)
+            let free = DiskInfo.formatStorage(service.diskFreeBytes, locale: locale)
             result.append(Metric(
                 id: "disk", label: L10n.disk,
                 value: "\(Int(service.diskUsage * 100))%",
                 detail: L10n.diskFree(free),
-                fraction: service.diskUsage
+                fraction: service.diskUsage,
+                inspectable: nil
             ))
         }
 
@@ -166,7 +176,40 @@ struct PanelView: View {
                 id: "thermal", label: L10n.thermal,
                 value: service.thermalState.shortName,
                 detail: L10n.system,
-                fraction: service.thermalState.fraction
+                fraction: service.thermalState.fraction,
+                inspectable: nil
+            ))
+        }
+
+        if settings.monitorBattery && service.battery.isPresent {
+            let detail: String
+            if let minutes = service.battery.timeRemainingMinutes {
+                detail = BatteryInfo.formatTimeRemaining(minutes)
+            } else if service.battery.isCharging {
+                detail = L10n.batteryCharging
+            } else if service.battery.isPluggedIn {
+                detail = L10n.batteryPlugged
+            } else {
+                detail = L10n.batteryOnBattery
+            }
+            result.append(Metric(
+                id: "battery", label: L10n.battery,
+                value: "\(Int((service.battery.chargePercent * 100).rounded()))%",
+                detail: detail,
+                fraction: service.battery.chargePercent,
+                inspectable: nil
+            ))
+        }
+
+        if settings.monitorNetwork {
+            let down = NetworkInfo.formatRate(service.network.bytesInPerSecond, locale: locale)
+            let up = NetworkInfo.formatRate(service.network.bytesOutPerSecond, locale: locale, compact: true)
+            result.append(Metric(
+                id: "network", label: L10n.network,
+                value: NetworkInfo.formatRate(service.network.bytesInPerSecond, locale: locale, compact: true),
+                detail: "↓\(down) · ↑\(up)",
+                fraction: service.network.gaugeFraction,
+                inspectable: nil
             ))
         }
 
@@ -175,29 +218,148 @@ struct PanelView: View {
 
     @ViewBuilder
     private var telemetryRings: some View {
-        if metrics.count > 3 {
+        let items = metrics
+        if items.count <= 3 {
+            HStack(alignment: .top, spacing: 8) {
+                ForEach(items) { ring(for: $0) }
+            }
+        } else if items.count == 4 {
             VStack(spacing: 16) {
                 HStack(alignment: .top, spacing: 8) {
-                    ForEach(metrics.prefix(2)) { ring(for: $0) }
+                    ForEach(items.prefix(2)) { ring(for: $0) }
                 }
                 HStack(alignment: .top, spacing: 8) {
-                    ForEach(metrics.dropFirst(2)) { ring(for: $0) }
+                    ForEach(items.dropFirst(2)) { ring(for: $0) }
                 }
             }
         } else {
-            HStack(alignment: .top, spacing: 8) {
-                ForEach(metrics) { ring(for: $0) }
+            VStack(spacing: 16) {
+                HStack(alignment: .top, spacing: 8) {
+                    ForEach(items.prefix(3)) { ring(for: $0) }
+                }
+                HStack(alignment: .top, spacing: 8) {
+                    ForEach(items.dropFirst(3)) { ring(for: $0) }
+                }
             }
         }
     }
 
+    @ViewBuilder
     private func ring(for metric: Metric) -> some View {
-        TelemetryRing(
+        let content = TelemetryRing(
             fraction: metric.fraction,
             value: metric.value,
             label: metric.label,
             detail: metric.detail
         )
+        if let inspectable = metric.inspectable {
+            let selected = inspectedMetric == inspectable
+            Button {
+                toggleInspection(inspectable)
+            } label: {
+                content
+                    .padding(.vertical, 4)
+                    .background(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(selected ? Brand.vacuo : Color.clear)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(selected ? Brand.orbita : Color.clear, lineWidth: 1)
+                    )
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+        } else {
+            content.padding(.vertical, 4)
+        }
+    }
+
+    private func toggleInspection(_ metric: TopProcessMetric) {
+        if inspectedMetric == metric {
+            inspectedMetric = nil
+            topProcesses = []
+            loadingProcesses = false
+            return
+        }
+        inspectedMetric = metric
+        loadingProcesses = true
+        Task {
+            let result = await ProcessMonitor.topProcesses(for: metric, limit: 4)
+            guard inspectedMetric == metric else { return }
+            topProcesses = result
+            loadingProcesses = false
+        }
+    }
+
+    private func topProcessesDrawer(for metric: TopProcessMetric) -> some View {
+        let locale = settings.language.locale
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                BrandLabel(metric == .cpu ? L10n.topCPU : L10n.topMemory)
+                Spacer()
+                Button {
+                    ProcessMonitor.openActivityMonitor()
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(L10n.activityMonitor)
+                        Image(systemName: "arrow.up.forward")
+                            .font(.system(size: 9, weight: .semibold))
+                    }
+                    .font(Brand.mono(11))
+                    .foregroundStyle(Brand.poeira)
+                }
+                .buttonStyle(.plain)
+            }
+
+            if loadingProcesses && topProcesses.isEmpty {
+                Text(L10n.loadingProcesses)
+                    .font(Brand.mono(11))
+                    .foregroundStyle(Brand.poeira)
+            } else if topProcesses.isEmpty {
+                Text(L10n.noActiveProcesses)
+                    .font(Brand.mono(11))
+                    .foregroundStyle(Brand.poeira)
+            } else {
+                VStack(spacing: 5) {
+                    ForEach(topProcesses) { proc in
+                        HStack(spacing: 8) {
+                            Text(proc.name)
+                                .font(Brand.sans(12, .medium))
+                                .foregroundStyle(Brand.lua)
+                                .lineLimit(1)
+                            Spacer()
+                            Text(formatProcessValue(proc, for: metric, locale: locale))
+                                .font(Brand.mono(11))
+                                .foregroundStyle(Brand.textSoft)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Brand.vacuo))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Brand.orbita, lineWidth: 1))
+        .onReceive(service.didUpdate) { _ in
+            guard inspectedMetric == metric else { return }
+            Task {
+                let result = await ProcessMonitor.topProcesses(for: metric, limit: 4)
+                guard inspectedMetric == metric else { return }
+                topProcesses = result
+            }
+        }
+    }
+
+    private func formatProcessValue(_ proc: ProcessEntry, for metric: TopProcessMetric, locale: Locale) -> String {
+        switch metric {
+        case .cpu:
+            let formatted = proc.cpuPercent.formatted(.number.precision(.fractionLength(1)).locale(locale))
+            return "\(formatted)%"
+        case .memory:
+            return DiskInfo.formatStorage(Int64(proc.memoryBytes), locale: locale)
+        }
     }
 
     // MARK: - Mixer
@@ -207,10 +369,7 @@ struct PanelView: View {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 BrandLabel(L10n.mixer)
                 Spacer()
-                Text(output.deviceName ?? L10n.audioOutput)
-                    .font(Brand.sans(12))
-                    .foregroundStyle(Brand.poeira)
-                    .lineLimit(1)
+                outputDeviceSelector
             }
             .padding(.bottom, 4)
 
@@ -246,11 +405,59 @@ struct PanelView: View {
             }
 
             if let error = appVolume.error {
-                Text(L10n.appVolumeError(error))
-                    .font(Brand.sans(11))
-                    .foregroundStyle(Brand.ignicao)
-                    .padding(.top, 4)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(L10n.appVolumeError(error))
+                        .font(Brand.sans(11))
+                        .foregroundStyle(Brand.ignicao)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button(L10n.openSettings) { appVolume.openAudioCaptureSettings() }
+                        .buttonStyle(.plain)
+                        .font(Brand.sans(12, .medium))
+                        .foregroundStyle(Brand.lua)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 28)
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Brand.orbita, lineWidth: 1))
+                }
+                .padding(.top, 4)
             }
+        }
+    }
+
+    @ViewBuilder
+    private var outputDeviceSelector: some View {
+        let title = output.deviceName ?? L10n.audioOutput
+        if output.outputDevices.count > 1 {
+            Menu {
+                ForEach(output.outputDevices) { device in
+                    Button {
+                        output.selectOutputDevice(device.id)
+                    } label: {
+                        if device.id == output.currentDeviceID {
+                            Label(device.name, systemImage: "checkmark")
+                        } else {
+                            Text(device.name)
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(title)
+                        .font(Brand.sans(12))
+                        .foregroundStyle(Brand.poeira)
+                        .lineLimit(1)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(Brand.poeira)
+                }
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize(horizontal: true, vertical: false)
+            .accessibilityLabel("\(L10n.selectAudioOutput): \(title)")
+        } else {
+            Text(title)
+                .font(Brand.sans(12))
+                .foregroundStyle(Brand.poeira)
+                .lineLimit(1)
         }
     }
 
@@ -264,7 +471,7 @@ struct PanelView: View {
                         get: { appVolume.volume(for: app.id) },
                         set: { appVolume.setVolume($0, for: app.id) }
                     ),
-                    range: 0...AppVolumeService.maxVolume,
+                    range: 0...appVolume.activeMaxVolume,
                     isMuted: appVolume.isMuted(app.id),
                     onToggleMute: { appVolume.setMuted(!appVolume.isMuted(app.id), for: app.id) }
                 )

@@ -1,6 +1,9 @@
 import AppKit
 import Combine
+import os
 import SwiftUI
+
+private let dockLog = Logger(subsystem: "com.flyby.menubar", category: "dock")
 
 /// An app pinned to a dock profile. The bundle ID finds the app even after it moves;
 /// the path is the fallback for apps without one.
@@ -72,13 +75,15 @@ final class DockService: ObservableObject {
     /// True while a profile swap slides; the dock clips its profile row only then, so hover
     /// effects can rise above the row the rest of the time.
     @Published private(set) var isSwitching = false
+    /// Briefly holds the newly active profile's name after a switch so the Dock can display a pill.
+    @Published private(set) var switchBannerName: String?
     private var switchGeneration = 0
+    private var bannerGeneration = 0
 
     /// Shown in every profile.
     private let fixedItems = [DockItem(bundleID: "com.apple.finder", path: "/System/Library/CoreServices/Finder.app")]
 
     private let defaults = UserDefaults.standard
-    private var iconCache: [String: NSImage] = [:]
     private var runningObservation: NSKeyValueObservation?
     private var settingsObservation: AnyCancellable?
 
@@ -121,16 +126,27 @@ final class DockService: ObservableObject {
         let index = Self.profileIndex(from: activeProfileIndex, by: offset, count: profiles.count)
         lastSwitch = offset > 0 ? .forward : .backward
         switchGeneration += 1
+        bannerGeneration += 1
         let generation = switchGeneration
+        let currentBannerGen = bannerGeneration
+        let nextProfile = profiles[index]
         withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
             isSwitching = true
-            activeProfileID = profiles[index].id
+            activeProfileID = nextProfile.id
+            switchBannerName = nextProfile.name
             refresh()
         }
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 500_000_000)
             guard let self, self.switchGeneration == generation else { return }
             self.isSwitching = false
+        }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 1_100_000_000)
+            guard let self, self.bannerGeneration == currentBannerGen else { return }
+            withAnimation(.easeOut(duration: 0.2)) {
+                self.switchBannerName = nil
+            }
         }
         save()
     }
@@ -339,7 +355,9 @@ final class DockService: ObservableObject {
     func moveToTrash(_ urls: [URL]) {
         NSWorkspace.shared.recycle(urls) { trashed, error in
             DispatchQueue.main.async {
-                if let error { NSLog("Flyby Dock: could not move to Trash: \(error)") }
+                if let error {
+                    dockLog.error("Could not move items to Trash: \(error.localizedDescription, privacy: .public)")
+                }
                 // Only when something really went to the Trash, so the sound means it worked.
                 if !trashed.isEmpty {
                     Self.trashSound?.stop()
@@ -391,7 +409,7 @@ final class DockService: ObservableObject {
         // -128: the user cancelled. -1743: Flyby is not allowed to control Finder.
         guard code != -128 else { return }
         let needsPermission = code == -1743
-        NSLog("Flyby Dock: could not empty the Trash (\(code ?? 0)): \(message ?? "")")
+        dockLog.error("Could not empty the Trash (\(code ?? 0, privacy: .public)): \(message ?? "", privacy: .public)")
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.alertStyle = .warning
@@ -411,13 +429,36 @@ final class DockService: ObservableObject {
         NSRunningApplication.runningApplications(withBundleIdentifier: entry.id).forEach { $0.terminate() }
     }
 
+    func forceQuit(_ entry: DockEntry) {
+        NSRunningApplication.runningApplications(withBundleIdentifier: entry.id).forEach { $0.forceTerminate() }
+    }
+
+    func isHidden(_ entry: DockEntry) -> Bool {
+        let apps = NSRunningApplication.runningApplications(withBundleIdentifier: entry.id)
+        return !apps.isEmpty && apps.allSatisfy(\.isHidden)
+    }
+
+    func toggleHidden(_ entry: DockEntry) {
+        let apps = NSRunningApplication.runningApplications(withBundleIdentifier: entry.id)
+        if isHidden(entry) {
+            apps.forEach {
+                $0.unhide()
+                $0.activate(options: .activateIgnoringOtherApps)
+            }
+        } else {
+            apps.forEach { $0.hide() }
+        }
+    }
+
     /// Opens the app, or brings it forward if it is running. Like the native Dock, a running
     /// app with no windows gets a reopen event and usually shows a new window.
     func open(_ entry: DockEntry) {
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = true
         NSWorkspace.shared.openApplication(at: entry.url, configuration: configuration) { _, error in
-            if let error { NSLog("Flyby Dock: could not open \(entry.name): \(error)") }
+            if let error {
+                dockLog.error("Could not open \(entry.name, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            }
         }
     }
 
@@ -457,11 +498,7 @@ final class DockService: ObservableObject {
     }
 
     private func entry(id: String, url: URL, isRunning: Bool) -> DockEntry {
-        let icon = iconCache[url.path] ?? {
-            let image = NSWorkspace.shared.icon(forFile: url.path)
-            iconCache[url.path] = image
-            return image
-        }()
+        let icon = IconCache.shared.icon(forFile: url.path)
         let name = FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
         return DockEntry(id: id, name: name, url: url, icon: icon, isRunning: isRunning)
     }

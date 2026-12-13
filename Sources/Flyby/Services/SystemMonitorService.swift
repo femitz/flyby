@@ -1,6 +1,7 @@
 import Combine
 import Darwin
 import Foundation
+import IOKit.ps
 
 @MainActor
 final class SystemMonitorService: ObservableObject {
@@ -14,6 +15,8 @@ final class SystemMonitorService: ObservableObject {
     @Published var diskFreeBytes: Int64 = 0
     @Published var diskTotalBytes: Int64 = 0
     @Published var thermalState: SystemThermalState = .nominal
+    @Published var battery: BatteryInfo = .unavailable
+    @Published var network: NetworkInfo = .zero
 
     @Published private(set) var refreshInterval: Double
 
@@ -22,6 +25,7 @@ final class SystemMonitorService: ObservableObject {
 
     private var timer: Timer?
     private var previousCPUInfo: host_cpu_load_info?
+    private var previousNetwork: NetworkCounterSample?
     private var isRunning = false
     private var isRefreshing = false
     private var cancellables = Set<AnyCancellable>()
@@ -101,12 +105,16 @@ final class SystemMonitorService: ObservableObject {
             monitorRAM: settings.monitorRAM,
             monitorDisk: settings.monitorDisk,
             monitorThermal: settings.monitorThermal,
-            previousCPU: settings.monitorCPU ? previousCPUInfo : nil
+            monitorBattery: settings.monitorBattery,
+            monitorNetwork: settings.monitorNetwork,
+            previousCPU: settings.monitorCPU ? previousCPUInfo : nil,
+            previousNetwork: settings.monitorNetwork ? previousNetwork : nil
         )
     }
 
     private func apply(_ result: MetricsResult) {
         previousCPUInfo = result.nextCPUInfo
+        previousNetwork = result.nextNetwork
         cpuUsage = result.cpu
         ramUsage = result.ram.usagePercent
         ramUsedGB = result.ram.usedGB
@@ -115,6 +123,8 @@ final class SystemMonitorService: ObservableObject {
         diskFreeBytes = result.disk.freeBytes
         diskTotalBytes = result.disk.totalBytes
         thermalState = result.thermal
+        battery = result.battery
+        network = result.network
         didUpdate.send()
     }
 
@@ -123,7 +133,10 @@ final class SystemMonitorService: ObservableObject {
         let monitorRAM: Bool
         let monitorDisk: Bool
         let monitorThermal: Bool
+        let monitorBattery: Bool
+        let monitorNetwork: Bool
         let previousCPU: host_cpu_load_info?
+        let previousNetwork: NetworkCounterSample?
     }
 
     private struct MetricsResult: Sendable {
@@ -132,6 +145,9 @@ final class SystemMonitorService: ObservableObject {
         let ram: RAMInfo
         let disk: DiskInfo
         let thermal: SystemThermalState
+        let battery: BatteryInfo
+        let network: NetworkInfo
+        let nextNetwork: NetworkCounterSample?
     }
 
     nonisolated private static func gatherMetrics(_ request: MetricsRequest) -> MetricsResult {
@@ -145,7 +161,21 @@ final class SystemMonitorService: ObservableObject {
         let ram = request.monitorRAM ? getRAMMetrics() : RAMInfo(totalGB: 0, usedGB: 0, freeGB: 0)
         let disk = request.monitorDisk ? getDiskMetrics() : DiskInfo(totalBytes: 0, freeBytes: 0)
         let thermal = request.monitorThermal ? getThermalState() : .nominal
-        return MetricsResult(cpu: cpu, nextCPUInfo: nextCPUInfo, ram: ram, disk: disk, thermal: thermal)
+        let battery = request.monitorBattery ? getBatteryMetrics() : .unavailable
+        let (network, nextNetwork): (NetworkInfo, NetworkCounterSample?) = request.monitorNetwork
+            ? getNetworkMetrics(previous: request.previousNetwork)
+            : (.zero, nil)
+
+        return MetricsResult(
+            cpu: cpu,
+            nextCPUInfo: nextCPUInfo,
+            ram: ram,
+            disk: disk,
+            thermal: thermal,
+            battery: battery,
+            network: network,
+            nextNetwork: nextNetwork
+        )
     }
 
     nonisolated private static func getCPUMetrics(previous: host_cpu_load_info?) -> (Double, host_cpu_load_info?) {
@@ -195,22 +225,29 @@ final class SystemMonitorService: ObservableObject {
             return RAMInfo(totalGB: 0, usedGB: 0, freeGB: 0)
         }
 
-        let pageSize = Double(systemPageSize())
-        let totalBytes = Double(ProcessInfo.processInfo.physicalMemory)
-        let totalGB = totalBytes / 1_073_741_824
+        return ramInfo(
+            from: vmStats,
+            totalBytes: ProcessInfo.processInfo.physicalMemory,
+            pageSize: UInt64(systemPageSize())
+        )
+    }
 
-        // Approximate the memory footprint shown by Activity Monitor:
-        // treat free, inactive, and speculative pages as available memory.
-        let freePages = Double(vmStats.free_count)
-        let inactivePages = Double(vmStats.inactive_count)
-        let speculativePages = Double(vmStats.speculative_count)
+    /// Matches macOS Activity Monitor's "Memory Used":
+    /// App Memory (`internal - purgeable`) + Wired + Compressed.
+    nonisolated static func ramInfo(from vmStats: vm_statistics64, totalBytes: UInt64, pageSize: UInt64) -> RAMInfo {
+        guard totalBytes > 0, pageSize > 0 else {
+            return RAMInfo(totalGB: 0, usedGB: 0, freeGB: 0)
+        }
+        let appPages = max(0, Int64(vmStats.internal_page_count) - Int64(vmStats.purgeable_count))
+        let wiredPages = Int64(vmStats.wire_count)
+        let compressedPages = Int64(vmStats.compressor_page_count)
 
-        let availableBytes = (freePages + inactivePages + speculativePages) * pageSize
-        let usedBytes = max(0, totalBytes - min(availableBytes, totalBytes))
-        let usedGB = usedBytes / 1_073_741_824
-        let freeGB = max(0, totalBytes - usedBytes) / 1_073_741_824
+        let total = Double(totalBytes)
+        let usedBytes = min(max(0, Double(appPages + wiredPages + compressedPages) * Double(pageSize)), total)
+        let freeBytes = max(0, total - usedBytes)
+        let gib: Double = 1_073_741_824
 
-        return RAMInfo(totalGB: totalGB, usedGB: usedGB, freeGB: freeGB)
+        return RAMInfo(totalGB: total / gib, usedGB: usedBytes / gib, freeGB: freeBytes / gib)
     }
 
     nonisolated private static func systemPageSize() -> vm_size_t {
@@ -254,6 +291,84 @@ final class SystemMonitorService: ObservableObject {
         }
     }
 
+    nonisolated private static func getBatteryMetrics() -> BatteryInfo {
+        guard let snapshot = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+              let list = IOPSCopyPowerSourcesList(snapshot)?.takeRetainedValue() as? [CFTypeRef] else {
+            return .unavailable
+        }
+
+        for source in list {
+            guard let description = IOPSGetPowerSourceDescription(snapshot, source)?.takeUnretainedValue() as? [String: Any],
+                  (description[kIOPSTypeKey as String] as? String) == (kIOPSInternalBatteryType as String) else {
+                continue
+            }
+            let current = description[kIOPSCurrentCapacityKey as String] as? Int ?? 0
+            let maxCapacity = description[kIOPSMaxCapacityKey as String] as? Int ?? 100
+            let charge = maxCapacity > 0 ? min(max(Double(current) / Double(maxCapacity), 0), 1) : 0
+            let isCharging = (description[kIOPSIsChargingKey as String] as? Bool) ?? false
+            let powerSource = description[kIOPSPowerSourceStateKey as String] as? String
+            let isPluggedIn = powerSource == (kIOPSACPowerValue as String)
+
+            let rawTime: Int? = if isCharging {
+                description[kIOPSTimeToFullChargeKey as String] as? Int
+            } else if !isPluggedIn {
+                description[kIOPSTimeToEmptyKey as String] as? Int
+            } else {
+                nil
+            }
+            let minutes = rawTime.flatMap { $0 > 0 ? $0 : nil }
+
+            return BatteryInfo(
+                isPresent: true,
+                chargePercent: charge,
+                isCharging: isCharging,
+                isPluggedIn: isPluggedIn,
+                timeRemainingMinutes: minutes
+            )
+        }
+        return .unavailable
+    }
+
+    nonisolated private static func getNetworkMetrics(previous: NetworkCounterSample?) -> (NetworkInfo, NetworkCounterSample?) {
+        guard let sample = readNetworkCounters(at: Date()) else { return (.zero, previous) }
+        guard let previous else { return (.zero, sample) }
+        let elapsed = sample.timestamp.timeIntervalSince(previous.timestamp)
+        let info = NetworkInfo.rate(
+            previousIn: previous.bytesIn,
+            previousOut: previous.bytesOut,
+            currentIn: sample.bytesIn,
+            currentOut: sample.bytesOut,
+            elapsed: elapsed
+        )
+        return (info, sample)
+    }
+
+    nonisolated private static func readNetworkCounters(at date: Date) -> NetworkCounterSample? {
+        var ifaddrsPtr: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&ifaddrsPtr) == 0, let first = ifaddrsPtr else { return nil }
+        defer { freeifaddrs(ifaddrsPtr) }
+
+        var totalIn: UInt64 = 0
+        var totalOut: UInt64 = 0
+        var cursor: UnsafeMutablePointer<ifaddrs>? = first
+        while let current = cursor {
+            let ifa = current.pointee
+            let flags = Int32(ifa.ifa_flags)
+            let isUp = (flags & IFF_UP) != 0
+            let isLoopback = (flags & IFF_LOOPBACK) != 0
+            if isUp && !isLoopback,
+               let addr = ifa.ifa_addr,
+               addr.pointee.sa_family == UInt8(AF_LINK),
+               let dataPtr = ifa.ifa_data {
+                let data = dataPtr.assumingMemoryBound(to: if_data.self).pointee
+                totalIn &+= UInt64(data.ifi_ibytes)
+                totalOut &+= UInt64(data.ifi_obytes)
+            }
+            cursor = ifa.ifa_next
+        }
+        return NetworkCounterSample(bytesIn: totalIn, bytesOut: totalOut, timestamp: date)
+    }
+
     /// Builds the menu bar title for the enabled monitors. Drops metric labels when only one primary
     /// monitor is active, and appends the thermal icon only when the Mac is running warm.
     nonisolated static func menuBarTitle(
@@ -265,11 +380,16 @@ final class SystemMonitorService: ObservableObject {
         diskFreeBytes: Int64,
         monitorThermal: Bool,
         thermalState: SystemThermalState,
+        monitorBattery: Bool = false,
+        battery: BatteryInfo = .unavailable,
+        monitorNetwork: Bool = false,
+        network: NetworkInfo = .zero,
         showMenuBarIcon: Bool,
         locale: Locale
     ) -> String {
         var parts: [String] = []
-        let labeled = [monitorCPU, monitorRAM, monitorDisk].filter { $0 }.count > 1
+        let showBattery = monitorBattery && battery.isPresent
+        let labeled = [monitorCPU, monitorRAM, monitorDisk, showBattery, monitorNetwork].filter { $0 }.count > 1
         if monitorCPU {
             parts.append("\(labeled ? "CPU " : "")\(Int(cpuUsage * 100))%")
         }
@@ -280,11 +400,108 @@ final class SystemMonitorService: ObservableObject {
             let free = DiskInfo.formatStorage(diskFreeBytes, locale: locale, compact: true)
             parts.append("\(labeled ? "\(L10n.disk) " : "")\(free)")
         }
+        if showBattery {
+            let suffix = battery.isCharging ? "+" : ""
+            parts.append("\(labeled ? "\(L10n.batteryShort) " : "")\(Int((battery.chargePercent * 100).rounded()))%\(suffix)")
+        }
+        if monitorNetwork {
+            let down = NetworkInfo.formatRate(network.bytesInPerSecond, locale: locale, compact: true)
+            let up = NetworkInfo.formatRate(network.bytesOutPerSecond, locale: locale, compact: true)
+            parts.append("↓\(down) ↑\(up)")
+        }
         if monitorThermal && thermalState != .nominal {
             parts.append(thermalState.icon)   // only shown when the Mac is running warm
         }
 
         return parts.isEmpty ? (showMenuBarIcon ? "" : "Flyby") : " " + parts.joined(separator: " · ")
+    }
+}
+
+struct NetworkCounterSample: Sendable {
+    let bytesIn: UInt64
+    let bytesOut: UInt64
+    let timestamp: Date
+}
+
+struct BatteryInfo: Equatable, Sendable {
+    var isPresent: Bool
+    var chargePercent: Double
+    var isCharging: Bool
+    var isPluggedIn: Bool
+    var timeRemainingMinutes: Int?
+
+    static let unavailable = BatteryInfo(
+        isPresent: false,
+        chargePercent: 0,
+        isCharging: false,
+        isPluggedIn: false,
+        timeRemainingMinutes: nil
+    )
+
+    static func formatTimeRemaining(_ minutes: Int) -> String {
+        let clamped = max(0, minutes)
+        let hours = clamped / 60
+        let mins = clamped % 60
+        if hours > 0 {
+            return "\(hours)h \(String(format: "%02d", mins))m"
+        }
+        return "\(mins)m"
+    }
+}
+
+struct NetworkInfo: Equatable, Sendable {
+    var bytesInPerSecond: Double
+    var bytesOutPerSecond: Double
+
+    static let zero = NetworkInfo(bytesInPerSecond: 0, bytesOutPerSecond: 0)
+
+    /// Total throughput normalized against 10 MB/s for the telemetry ring gauge.
+    var gaugeFraction: Double {
+        let total = bytesInPerSecond + bytesOutPerSecond
+        guard total > 0 else { return 0 }
+        // Logarithmic fill from 1 KB/s to 100 MB/s so both light browsing and fast downloads read clearly.
+        let logMin = log10(1_000.0)
+        let logMax = log10(100_000_000.0)
+        let normalized = (log10(max(total, 1_000.0)) - logMin) / (logMax - logMin)
+        return min(max(normalized, 0.05), 1.0)
+    }
+
+    static func rate(
+        previousIn: UInt64,
+        previousOut: UInt64,
+        currentIn: UInt64,
+        currentOut: UInt64,
+        elapsed: TimeInterval
+    ) -> NetworkInfo {
+        guard elapsed > 0 else { return .zero }
+        let deltaIn = currentIn >= previousIn ? Double(currentIn - previousIn) : 0
+        let deltaOut = currentOut >= previousOut ? Double(currentOut - previousOut) : 0
+        return NetworkInfo(
+            bytesInPerSecond: deltaIn / elapsed,
+            bytesOutPerSecond: deltaOut / elapsed
+        )
+    }
+
+    static func formatRate(_ bytesPerSecond: Double, locale: Locale, compact: Bool = false) -> String {
+        let clamped = max(0, bytesPerSecond)
+        let kb: Double = 1_000
+        let mb: Double = 1_000_000
+        let gb: Double = 1_000_000_000
+
+        if clamped >= gb {
+            let value = clamped / gb
+            let formatted = value.formatted(.number.precision(.fractionLength(1)).locale(locale))
+            return compact ? "\(formatted)G" : "\(formatted) GB/s"
+        }
+        if clamped >= mb {
+            let value = clamped / mb
+            let decimals = value >= 10 ? 0 : 1
+            let formatted = value.formatted(.number.precision(.fractionLength(decimals)).locale(locale))
+            return compact ? "\(formatted)M" : "\(formatted) MB/s"
+        }
+        let value = clamped / kb
+        let formatted = value.formatted(.number.precision(.fractionLength(0)).locale(locale))
+        return compact ? "\(formatted)K" : "\(formatted) KB/s"
     }
 }
 

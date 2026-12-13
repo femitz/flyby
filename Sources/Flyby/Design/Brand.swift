@@ -1,3 +1,5 @@
+import AppKit
+import CoreText
 import SwiftUI
 
 /// Flyby visual identity ("direção Órbita"): vacuum-dark surfaces, thin lines, mono numbers
@@ -12,14 +14,70 @@ enum Brand {
     static let textSoft = Color(hex: 0xA9B0BF)   // tertiary text
     static let muted = Color(hex: 0x4A5266)      // disabled fill (muted tracks)
 
-    // The brand typefaces are Geist / Geist Mono; until they are bundled we use the
-    // system UI and system monospaced faces, which share the same neutral character.
+    private static var registeredFonts = false
+    private static var hasGeistSans = false
+    private static var hasGeistMono = false
+
+    /// Registers bundled Geist / Geist Mono `.ttf` files for the current process.
+    /// Searches the app bundle's `Contents/Resources/Fonts` first, then the repo's
+    /// `Resources/Fonts` directory for `swift run` development launches.
+    static func registerFonts(from customDirectory: URL? = nil) {
+        if customDirectory == nil, registeredFonts { return }
+        if customDirectory == nil { registeredFonts = true }
+
+        var candidates: [URL] = []
+        if let customDirectory {
+            candidates.append(customDirectory)
+        } else {
+            if let resourceURL = Bundle.main.resourceURL {
+                candidates.append(resourceURL.appendingPathComponent("Fonts"))
+            }
+            let cwdFonts = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+                .appendingPathComponent("Resources/Fonts")
+            candidates.append(cwdFonts)
+        }
+
+        for dir in candidates {
+            guard let files = try? FileManager.default.contentsOfDirectory(
+                at: dir,
+                includingPropertiesForKeys: nil
+            ) else { continue }
+            let ttfs = files.filter { $0.pathExtension.lowercased() == "ttf" }
+            guard !ttfs.isEmpty else { continue }
+            for file in ttfs {
+                CTFontManagerRegisterFontsForURL(file as CFURL, .process, nil)
+            }
+            break
+        }
+
+        hasGeistSans = NSFont(name: "Geist-Regular", size: 12) != nil
+        hasGeistMono = NSFont(name: "GeistMono-Regular", size: 12) != nil
+    }
+
+    static func postScriptName(mono: Bool, weight: Font.Weight) -> String {
+        let family = mono ? "GeistMono" : "Geist"
+        switch weight {
+        case .semibold, .bold, .heavy, .black:
+            return "\(family)-SemiBold"
+        case .medium:
+            return "\(family)-Medium"
+        default:
+            return "\(family)-Regular"
+        }
+    }
+
     static func sans(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
-        .system(size: size, weight: weight)
+        if hasGeistSans {
+            return .custom(postScriptName(mono: false, weight: weight), size: size)
+        }
+        return .system(size: size, weight: weight)
     }
 
     static func mono(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
-        .system(size: size, weight: weight, design: .monospaced)
+        if hasGeistMono {
+            return .custom(postScriptName(mono: true, weight: weight), size: size)
+        }
+        return .system(size: size, weight: weight, design: .monospaced)
     }
 }
 

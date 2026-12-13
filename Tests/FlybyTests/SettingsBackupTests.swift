@@ -19,6 +19,9 @@ import Testing
         let source = AppSettings(defaults: srcDefaults)
         source.monitorCPU = false
         source.monitorDisk = false
+        source.monitorBattery = true
+        source.monitorNetwork = true
+        source.appVolumeBoostEnabled = true
         source.refreshInterval = 10
         source.appIcon = .ignicao
         source.showMenuBarIcon = false
@@ -57,6 +60,9 @@ import Testing
         #expect(!destination.monitorCPU)
         #expect(destination.monitorRAM)
         #expect(!destination.monitorDisk)
+        #expect(destination.monitorBattery)
+        #expect(destination.monitorNetwork)
+        #expect(destination.appVolumeBoostEnabled)
         #expect(destination.refreshInterval == 10)
         #expect(destination.appIcon == .ignicao)
         #expect(!destination.showMenuBarIcon)
@@ -108,7 +114,10 @@ import Testing
             schemaVersion: FlybyBackup.currentSchemaVersion,
             exportedAt: Date(),
             settings: .init(
-                monitorCPU: true, monitorRAM: true, monitorDisk: true, monitorThermal: true, monitorAppVolume: true,
+                monitorCPU: true, monitorRAM: true, monitorDisk: true, monitorThermal: true,
+                monitorBattery: nil, monitorNetwork: nil,
+                monitorAppVolume: true,
+                appVolumeBoostEnabled: nil,
                 refreshInterval: -5,
                 appIcon: "unknown",
                 showMenuBarIcon: true,

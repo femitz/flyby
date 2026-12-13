@@ -6,11 +6,86 @@ import os
 
 private let log = Logger(subsystem: "com.flyby.menubar", category: "scroll")
 
+/// Thread-safe state shared between the main actor and the dedicated event-tap thread.
+private final class ScrollTapState: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _reverseMouse = false
+    private var _reverseTrackpad = false
+    private var _tap: CFMachPort?
+    private var _runLoop: CFRunLoop?
+    private var _stopped = false
+
+    var flags: (mouse: Bool, trackpad: Bool) {
+        lock.lock()
+        defer { lock.unlock() }
+        return (_reverseMouse, _reverseTrackpad)
+    }
+
+    func updateFlags(mouse: Bool, trackpad: Bool) {
+        lock.lock()
+        _reverseMouse = mouse
+        _reverseTrackpad = trackpad
+        lock.unlock()
+    }
+
+    var currentTap: CFMachPort? {
+        lock.lock()
+        defer { lock.unlock() }
+        return _tap
+    }
+
+    func begin(tap: CFMachPort) {
+        lock.lock()
+        _stopped = false
+        _tap = tap
+        _runLoop = nil
+        lock.unlock()
+    }
+
+    /// Registers the tap thread's run loop; returns false if `stop()` already ran before the thread started.
+    func attach(runLoop: CFRunLoop) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !_stopped else { return false }
+        _runLoop = runLoop
+        return true
+    }
+
+    func stop() {
+        lock.lock()
+        _stopped = true
+        let runLoop = _runLoop
+        let tap = _tap
+        lock.unlock()
+
+        if let tap {
+            CGEvent.tapEnable(tap: tap, enable: false)
+        }
+        if let runLoop {
+            CFRunLoopStop(runLoop)
+        }
+    }
+
+    func finish() {
+        lock.lock()
+        _tap = nil
+        _runLoop = nil
+        lock.unlock()
+    }
+
+    func reenableTap() {
+        lock.lock()
+        let tap = _stopped ? nil : _tap
+        lock.unlock()
+        if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+    }
+}
+
 /// Reverses the scroll direction of the mouse, the trackpad, or both, independently.
 ///
 /// macOS has a single "natural scrolling" switch for every device. This service sits
-/// in front of it with a session event tap that flips the deltas of scroll-wheel events
-/// coming from the chosen kind of device. Modifying events needs Accessibility access.
+/// in front of it with a session event tap on a dedicated thread so UI work on the main
+/// thread can never stall system scrolling or trigger tap timeouts.
 @MainActor
 final class ScrollReverserService: ObservableObject {
     static let shared = ScrollReverserService()
@@ -18,15 +93,14 @@ final class ScrollReverserService: ObservableObject {
     /// False while a reverse option is on but the user has not granted Accessibility yet.
     @Published private(set) var hasPermission = AXIsProcessTrusted()
 
-    private var tap: CFMachPort?
-    private var runLoopSource: CFRunLoopSource?
+    private let tapState = ScrollTapState()
+    private var tapThread: Thread?
     private var permissionTimer: Timer?
     private var cancellables = Set<AnyCancellable>()
     private var promptedForPermission = false
 
-    // Read from the tap callback, which runs on the main run loop.
-    fileprivate var reverseMouse = false
-    fileprivate var reverseTrackpad = false
+    private var reverseMouse = false
+    private var reverseTrackpad = false
 
     private init() {
         let settings = AppSettings.shared
@@ -54,13 +128,14 @@ final class ScrollReverserService: ObservableObject {
     private func apply(mouse: Bool, trackpad: Bool) {
         reverseMouse = mouse
         reverseTrackpad = trackpad
+        tapState.updateFlags(mouse: mouse, trackpad: trackpad)
 
         guard mouse || trackpad else {
             stop()
             hasPermission = AXIsProcessTrusted()
             return
         }
-        if tap == nil { installTap() }
+        if tapThread == nil { installTap() }
     }
 
     private func installTap() {
@@ -73,15 +148,18 @@ final class ScrollReverserService: ObservableObject {
         hasPermission = true
         stopWaitingForPermission()
 
+        let state = tapState
         let mask = CGEventMask(1 << CGEventType.scrollWheel.rawValue)
+        let retainedState = Unmanaged.passRetained(state)
         guard let tap = CGEvent.tapCreate(
             tap: .cgSessionEventTap,
             place: .headInsertEventTap,
             options: .defaultTap,
             eventsOfInterest: mask,
             callback: scrollTapCallback,
-            userInfo: Unmanaged.passUnretained(self).toOpaque()
+            userInfo: retainedState.toOpaque()
         ) else {
+            retainedState.release()
             log.error("event tap creation failed although trusted")
             // Trusted but the tap still failed (e.g. stale grant after an update): wait and retry.
             hasPermission = false
@@ -89,28 +167,35 @@ final class ScrollReverserService: ObservableObject {
             return
         }
 
-        let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-        CGEvent.tapEnable(tap: tap, enable: true)
-        self.tap = tap
-        self.runLoopSource = source
-        log.notice("event tap installed")
+        state.begin(tap: tap)
+        let thread = Thread {
+            guard let tap = state.currentTap else {
+                retainedState.release()
+                return
+            }
+            let runLoop = CFRunLoopGetCurrent()!
+            let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
+            if state.attach(runLoop: runLoop) {
+                CFRunLoopAddSource(runLoop, source, .commonModes)
+                CGEvent.tapEnable(tap: tap, enable: true)
+                CFRunLoopRun()
+                CFRunLoopRemoveSource(runLoop, source, .commonModes)
+            }
+            CGEvent.tapEnable(tap: tap, enable: false)
+            CFMachPortInvalidate(tap)
+            state.finish()
+            retainedState.release()
+        }
+        thread.name = "com.flyby.scroll-reverser"
+        thread.qualityOfService = .userInteractive
+        thread.start()
+        tapThread = thread
+        log.notice("event tap installed on dedicated thread")
     }
 
     private func removeTap() {
-        if let tap {
-            CGEvent.tapEnable(tap: tap, enable: false)
-            CFMachPortInvalidate(tap)
-        }
-        if let runLoopSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
-        }
-        tap = nil
-        runLoopSource = nil
-    }
-
-    fileprivate func reenableTap() {
-        if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+        tapState.stop()
+        tapThread = nil
     }
 
     // MARK: - Accessibility permission
@@ -131,7 +216,7 @@ final class ScrollReverserService: ObservableObject {
             MainActor.assumeIsolated {
                 guard let self, AXIsProcessTrusted() else { return }
                 self.stopWaitingForPermission()
-                if self.tap == nil, self.reverseMouse || self.reverseTrackpad { self.installTap() }
+                if self.tapThread == nil, self.reverseMouse || self.reverseTrackpad { self.installTap() }
             }
         }
         timer.tolerance = 0.2
@@ -179,21 +264,19 @@ private func scrollTapCallback(
     userInfo: UnsafeMutableRawPointer?
 ) -> Unmanaged<CGEvent>? {
     guard let userInfo else { return Unmanaged.passUnretained(event) }
-    // The tap source is added exclusively to CFRunLoopGetMain().
-    MainActor.assumeIsolated {
-        let service = Unmanaged<ScrollReverserService>.fromOpaque(userInfo).takeUnretainedValue()
-        switch type {
-        case .tapDisabledByTimeout, .tapDisabledByUserInput:
-            log.notice("event tap disabled by system (\(type.rawValue, privacy: .public)), re-enabling")
-            service.reenableTap()
-        case .scrollWheel:
-            let trackpad = ScrollReverserService.isTrackpad(event)
-            if trackpad ? service.reverseTrackpad : service.reverseMouse {
-                ScrollReverserService.reverse(event)
-            }
-        default:
-            break
+    let state = Unmanaged<ScrollTapState>.fromOpaque(userInfo).takeUnretainedValue()
+    switch type {
+    case .tapDisabledByTimeout, .tapDisabledByUserInput:
+        log.notice("event tap disabled by system (\(type.rawValue, privacy: .public)), re-enabling")
+        state.reenableTap()
+    case .scrollWheel:
+        let flags = state.flags
+        let trackpad = ScrollReverserService.isTrackpad(event)
+        if trackpad ? flags.trackpad : flags.mouse {
+            ScrollReverserService.reverse(event)
         }
+    default:
+        break
     }
     return Unmanaged.passUnretained(event)
 }

@@ -193,7 +193,7 @@ private struct RecentDownloadsView: View {
     /// Click opens the file; dragging hands the file to wherever it lands (see FileDragSource).
     private func row(_ file: RecentDownload) -> some View {
         HStack(spacing: 10) {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: file.url.path))
+            Image(nsImage: IconCache.shared.icon(forFile: file.url.path))
                 .resizable()
                 .interpolation(.high)
                 .frame(width: 28, height: 28)
@@ -282,7 +282,7 @@ private final class FileDragView: NSView, NSDraggingSource {
         layer?.backgroundColor = nil
 
         let item = NSDraggingItem(pasteboardWriter: url as NSURL)
-        let icon = NSWorkspace.shared.icon(forFile: url.path)
+        let icon = IconCache.shared.icon(forFile: url.path)
         let point = convert(start, from: nil)
         item.setDraggingFrame(NSRect(x: point.x - 16, y: point.y - 16, width: 32, height: 32), contents: icon)
         beginDraggingSession(with: [item], event: event, source: self)

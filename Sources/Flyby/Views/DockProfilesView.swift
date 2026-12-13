@@ -439,7 +439,7 @@ private struct AppPickerView: View {
             }
         } label: {
             HStack(spacing: 10) {
-                Image(nsImage: NSWorkspace.shared.icon(forFile: app.url.path))
+                Image(nsImage: IconCache.shared.icon(forFile: app.url.path))
                     .resizable()
                     .interpolation(.high)
                     .frame(width: 24, height: 24)

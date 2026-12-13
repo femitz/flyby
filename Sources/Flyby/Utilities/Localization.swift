@@ -59,10 +59,22 @@ enum L10n {
     static var disk: String { tr("Disco", "Disk") }
     static func diskFree(_ amount: String) -> String { tr("\(amount) livres", "\(amount) free") }
     static var thermal: String { tr("Térmico", "Thermal") }
+    static var battery: String { tr("Bateria", "Battery") }
+    static var batteryShort: String { "Bat" }
+    static var batteryCharging: String { tr("Carregando", "Charging") }
+    static var batteryPlugged: String { tr("Na tomada", "Plugged in") }
+    static var batteryOnBattery: String { tr("Na bateria", "On battery") }
+    static var network: String { tr("Rede", "Network") }
+    static var topCPU: String { tr("Maior uso de CPU", "Top CPU") }
+    static var topMemory: String { tr("Maior uso de memória", "Top memory") }
+    static var activityMonitor: String { tr("Monitor de Atividade", "Activity Monitor") }
+    static var loadingProcesses: String { tr("Lendo processos…", "Reading processes…") }
+    static var noActiveProcesses: String { tr("Sem processos em destaque", "No notable processes") }
     static var system: String { tr("Sistema", "System") }
     static var mixer: String { "Mixer" }
     static var mainOutput: String { tr("Saída geral", "Main output") }
     static var audioOutput: String { tr("Saída de áudio", "Audio output") }
+    static var selectAudioOutput: String { tr("Selecionar saída de áudio", "Select audio output") }
     static var mixerEmpty: String { tr("Toque áudio em um app e ele aparece aqui.", "Play audio in an app and it shows up here.") }
     static var mixerUnsupported: String { tr("O volume por app exige macOS 14.2 ou mais recente.", "Per-app volume needs macOS 14.2 or later.") }
     static var muted: String { tr("mudo", "muted") }
@@ -96,6 +108,7 @@ enum L10n {
 
     static var monitors: String { tr("Monitores", "Monitors") }
     static var perAppVolume: String { tr("Volume por app", "Per-app volume") }
+    static var appVolumeBoost: String { tr("Boost de volume (até 200%)", "Volume boost (up to 200%)") }
     static var dock: String { "Dock" }
     static var flybyDock: String { tr("Dock do Flyby", "Flyby Dock") }
     static var flybyDockNote: String {
@@ -174,6 +187,23 @@ enum L10n {
         }
     }
     static var language: String { tr("Idioma", "Language") }
+    static var permissions: String { tr("Permissões", "Permissions") }
+    static var settingsShort: String { tr("Ajustes", "Settings") }
+    static func permissionName(_ permission: FlybyPermission) -> String {
+        switch permission {
+        case .accessibility: return tr("Acessibilidade", "Accessibility")
+        case .audioCapture: return tr("Áudio do sistema", "System audio")
+        case .downloads: return tr("Pasta Downloads", "Downloads folder")
+        case .automationFinder: return tr("Automação (Finder)", "Automation (Finder)")
+        }
+    }
+    static func permissionState(_ state: PermissionState) -> String {
+        switch state {
+        case .granted: return tr("Permitido", "Allowed")
+        case .denied: return tr("Pendente", "Blocked")
+        case .onDemand: return tr("Sob demanda", "On demand")
+        }
+    }
     static var appUpdates: String { tr("Atualizações do app", "App updates") }
     static func version(_ value: String) -> String { tr("Versão \(value)", "Version \(value)") }
     static var install: String { tr("Instalar", "Install") }
@@ -264,6 +294,10 @@ enum L10n {
     static var running: String { tr("Aberto", "Running") }
     static func removeFrom(_ profile: String) -> String { tr("Remover de \(profile)", "Remove from \(profile)") }
     static func keepIn(_ profile: String) -> String { tr("Manter em \(profile)", "Keep in \(profile)") }
+    static var switchProfile: String { tr("Trocar de perfil", "Switch profile") }
+    static var hideApp: String { tr("Ocultar", "Hide") }
+    static var showApp: String { tr("Mostrar", "Show") }
+    static var forceQuit: String { tr("Forçar encerrar", "Force Quit") }
     static var trash: String { tr("Lixeira", "Trash") }
     static var emptyTrash: String { tr("Esvaziar Lixeira", "Empty Trash") }
     static var emptyTrashConfirm: String {

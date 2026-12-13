@@ -58,10 +58,42 @@ struct DockView: View {
             .onPreferenceChange(DockIconFrames.self) { iconFrames = $0 }
             // Drawn here rather than on each icon, so the clipped profile row cannot cut it off.
             .overlay {
-                if let hovered {
+                if let banner = service.switchBannerName {
+                    profileBannerOverlay(name: banner)
+                        .transition(.opacity)
+                } else if let hovered {
                     hoverLabelOverlay(for: hovered)
                 }
             }
+    }
+
+    @ViewBuilder
+    private func profileBannerOverlay(name: String) -> some View {
+        switch position {
+        case .bottom:
+            GeometryReader { geo in
+                ProfileSwitchPill(name: name)
+                    .position(x: geo.size.width / 2, y: Self.labelHeadroom / 2)
+            }
+            .allowsHitTesting(false)
+        case .left:
+            GeometryReader { geo in
+                let x = geo.size.width - Self.sideLabelHeadroom + 10
+                let maxWidth = max(40, geo.size.width - x - 4)
+                ProfileSwitchPill(name: name)
+                    .frame(maxWidth: maxWidth, alignment: .leading)
+                    .position(x: x + maxWidth / 2, y: geo.size.height / 2)
+            }
+            .allowsHitTesting(false)
+        case .right:
+            GeometryReader { geo in
+                let maxWidth = max(40, Self.sideLabelHeadroom - 14)
+                ProfileSwitchPill(name: name)
+                    .frame(maxWidth: maxWidth, alignment: .trailing)
+                    .position(x: Self.sideLabelHeadroom - 10 - maxWidth / 2, y: geo.size.height / 2)
+            }
+            .allowsHitTesting(false)
+        }
     }
 
     @ViewBuilder
@@ -132,9 +164,14 @@ struct DockView: View {
                 }
             }
             if service.profiles.count > 1 {
-                ProfileDots(count: service.profiles.count, active: service.activeProfileIndex, vertical: !position.isVertical)
-                    .padding(position.isVertical ? .top : .leading, 6)
-                    .padding(position.isVertical ? .bottom : .trailing, 2)
+                ProfileDots(
+                    profiles: service.profiles,
+                    activeID: service.activeProfileID,
+                    vertical: !position.isVertical,
+                    onSelect: { service.activateProfile($0) }
+                )
+                .padding(position.isVertical ? .top : .leading, 4)
+                .padding(position.isVertical ? .bottom : .trailing, 2)
             }
         }
         .padding(.horizontal, position.isVertical ? 4 : 6)
@@ -227,11 +264,12 @@ struct DockView: View {
     }
 }
 
-/// One dot per profile, stacked vertically on a horizontal dock and horizontally on a vertical dock.
+/// One clickable dot per profile, stacked vertically on a horizontal dock and horizontally on a vertical dock.
 private struct ProfileDots: View {
-    let count: Int
-    let active: Int
+    let profiles: [DockProfile]
+    let activeID: UUID
     let vertical: Bool
+    let onSelect: (UUID) -> Void
 
     /// Not read, but observing it redraws the view (its texts) when the language changes.
     @ObservedObject private var settings = AppSettings.shared
@@ -239,21 +277,52 @@ private struct ProfileDots: View {
     var body: some View {
         Group {
             if vertical {
-                VStack(spacing: 5) { dots }
+                VStack(spacing: 1) { dots }
             } else {
-                HStack(spacing: 5) { dots }
+                HStack(spacing: 1) { dots }
             }
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(L10n.profilePosition(active + 1, of: count))
     }
 
     private var dots: some View {
-        ForEach(0..<count, id: \.self) { index in
-            Circle()
-                .fill(index == active ? Brand.lua : Brand.poeira.opacity(0.45))
-                .frame(width: 5, height: 5)
+        ForEach(Array(profiles.enumerated()), id: \.element.id) { index, profile in
+            let isActive = profile.id == activeID
+            Button {
+                onSelect(profile.id)
+            } label: {
+                Circle()
+                    .fill(isActive ? Brand.lua : Brand.poeira.opacity(0.45))
+                    .frame(width: 5, height: 5)
+                    .frame(width: 11, height: 11)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(profile.name)
+            .accessibilityLabel("\(profile.name), \(L10n.profilePosition(index + 1, of: profiles.count))")
+            .accessibilityAddTraits(isActive ? .isSelected : [])
         }
+    }
+}
+
+/// Brief Orbit-styled pill shown when switching Dock profiles.
+private struct ProfileSwitchPill: View {
+    let name: String
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(Brand.ignicao)
+                .frame(width: 5, height: 5)
+            Text(name)
+                .font(Brand.sans(12, .medium))
+                .foregroundStyle(Brand.lua)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
+        .background(Capsule().fill(Brand.casco.opacity(0.94)))
+        .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5))
+        .fixedSize()
     }
 }
 
@@ -344,9 +413,31 @@ extension DockIcon {
             Button(L10n.keepIn(profile.name)) { service.addApps([entry.url], to: profile.id) }
         }
         Button(L10n.showInFinder) { service.revealInFinder(entry) }
+        if service.profiles.count > 1 {
+            Menu(L10n.switchProfile) {
+                ForEach(service.profiles) { candidate in
+                    Button {
+                        service.activateProfile(candidate.id)
+                    } label: {
+                        if candidate.id == service.activeProfileID {
+                            Label(candidate.name, systemImage: "checkmark")
+                        } else {
+                            Text(candidate.name)
+                        }
+                    }
+                }
+            }
+        }
         if entry.isRunning && !service.isFixed(entry) {
             Divider()
-            Button(L10n.quit) { service.quit(entry) }
+            Button(service.isHidden(entry) ? L10n.showApp : L10n.hideApp) {
+                service.toggleHidden(entry)
+            }
+            if NSEvent.modifierFlags.contains(.option) {
+                Button(L10n.forceQuit) { service.forceQuit(entry) }
+            } else {
+                Button(L10n.quit) { service.quit(entry) }
+            }
         }
     }
 }
@@ -405,7 +496,7 @@ private struct DownloadsIcon: View {
     var body: some View {
         Button(action: action) {
             DockIconShell(position: position, showIndicator: false) {
-                Image(nsImage: NSWorkspace.shared.icon(forFile: folder.path))
+                Image(nsImage: IconCache.shared.icon(forFile: folder.path))
                     .resizable()
                     .interpolation(.high)
                     .frame(width: iconSize, height: iconSize)

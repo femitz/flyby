@@ -140,6 +140,39 @@ import Testing
         #expect(!DockPanelController.isPointerAtEdge(NSPoint(x: 1400, y: 450), screenFrame: screen, position: .right))
     }
 
+    @Test func outerEdgeDetectionIgnoresSharedEdgesBetweenMonitors() {
+        let leftScreen = NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let rightScreen = NSRect(x: 1440, y: 0, width: 1920, height: 1080)
+
+        // Crossing from leftScreen's right edge into rightScreen should not reveal a right dock.
+        #expect(!DockPanelController.isPointerAtOuterEdge(
+            NSPoint(x: 1439, y: 450),
+            screenFrame: leftScreen,
+            otherScreenFrames: [rightScreen],
+            position: .right
+        ))
+        // Rightmost outer edge of rightScreen still reveals it.
+        #expect(DockPanelController.isPointerAtOuterEdge(
+            NSPoint(x: 3359, y: 450),
+            screenFrame: rightScreen,
+            otherScreenFrames: [leftScreen],
+            position: .right
+        ))
+        // Shared left edge of rightScreen at y=450 is blocked, but the exposed segment above leftScreen (y=1000) still reveals.
+        #expect(!DockPanelController.isPointerAtOuterEdge(
+            NSPoint(x: 1440, y: 450),
+            screenFrame: rightScreen,
+            otherScreenFrames: [leftScreen],
+            position: .left
+        ))
+        #expect(DockPanelController.isPointerAtOuterEdge(
+            NSPoint(x: 1440, y: 1000),
+            screenFrame: rightScreen,
+            otherScreenFrames: [leftScreen],
+            position: .left
+        ))
+    }
+
     @Test func selectScreenIndexPrefersChosenDisplayAndFallsBackToPrimary() {
         #expect(DockPanelController.selectScreenIndex(displayIDs: [], preferredDisplayID: 0) == nil)
         #expect(DockPanelController.selectScreenIndex(displayIDs: [10, 20], preferredDisplayID: 0) == 0)

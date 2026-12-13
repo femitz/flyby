@@ -2,44 +2,87 @@ import AudioToolbox
 import CoreAudio
 import Foundation
 
-/// Master volume / mute of the default output device (the mixer's "Saída geral" row).
+/// A physical or virtual audio output device available on the Mac.
+struct AudioOutputDevice: Identifiable, Equatable {
+    let id: AudioObjectID
+    let name: String
+}
+
+/// Master volume / mute of the default output device (the mixer's "Saída geral" row)
+/// plus reactive output-device discovery and switching via Core Audio property listeners.
 @MainActor
 final class OutputVolumeService: ObservableObject {
     static let shared = OutputVolumeService()
 
     /// nil until a device is read, or when it has no name; the panel then shows a generic one.
     @Published private(set) var deviceName: String?
+    @Published private(set) var currentDeviceID: AudioObjectID = AudioObjectID(kAudioObjectUnknown)
+    @Published private(set) var outputDevices: [AudioOutputDevice] = []
     @Published private(set) var volume: Double = 0
     @Published private(set) var isMuted = false
     @Published private(set) var isAvailable = false
 
-    private var timer: Timer?
     private var volumeBeforeMute: Double?
+    private var isObserving = false
+    private var systemListeners: [(AudioObjectPropertyAddress, AudioObjectPropertyListenerBlock)] = []
+    private var observedDeviceID: AudioObjectID = AudioObjectID(kAudioObjectUnknown)
+    private var deviceListeners: [(AudioObjectPropertyAddress, AudioObjectPropertyListenerBlock)] = []
 
     private init() {}
 
-    /// Polls while the panel is visible so the slider follows the keyboard volume keys.
-    func startPolling() {
+    /// Attaches Core Audio listeners while the panel is visible so the slider reacts
+    /// immediately to keyboard volume keys and output-device changes with zero polling.
+    func startObserving() {
         refresh()
-        guard timer == nil else { return }
-        let timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refresh() }
+        guard !isObserving else { return }
+        isObserving = true
+
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        let systemSelectors: [AudioObjectPropertySelector] = [
+            kAudioHardwarePropertyDefaultOutputDevice,
+            kAudioHardwarePropertyDevices
+        ]
+        for selector in systemSelectors {
+            var addr = Self.address(selector, scope: kAudioObjectPropertyScopeGlobal)
+            let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+                MainActor.assumeIsolated { self?.refresh() }
+            }
+            if AudioObjectAddPropertyListenerBlock(system, &addr, DispatchQueue.main, block) == noErr {
+                systemListeners.append((addr, block))
+            }
         }
-        timer.tolerance = 0.1
-        self.timer = timer
+        syncDeviceListeners(for: currentDeviceID)
     }
 
-    func stopPolling() {
-        timer?.invalidate()
-        timer = nil
+    func stopObserving() {
+        guard isObserving else { return }
+        isObserving = false
+        removeDeviceListeners()
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        for (addr, block) in systemListeners {
+            var mutableAddr = addr
+            AudioObjectRemovePropertyListenerBlock(system, &mutableAddr, DispatchQueue.main, block)
+        }
+        systemListeners.removeAll()
     }
 
     func refresh() {
+        outputDevices = Self.discoverOutputDevices()
+
         guard let device = Self.defaultOutputDevice() else {
+            currentDeviceID = AudioObjectID(kAudioObjectUnknown)
+            deviceName = nil
             isAvailable = false
+            if isObserving { syncDeviceListeners(for: currentDeviceID) }
             return
         }
+
+        if device != currentDeviceID {
+            volumeBeforeMute = nil
+        }
+        currentDeviceID = device
         deviceName = Self.name(of: device)
+        if isObserving { syncDeviceListeners(for: device) }
 
         guard let current = Self.readVolume(device) else {
             isAvailable = false
@@ -48,6 +91,23 @@ final class OutputVolumeService: ObservableObject {
         isAvailable = true
         volume = Double(current)
         isMuted = Self.hasMute(device) ? Self.readMute(device) : volumeBeforeMute != nil
+    }
+
+    func selectOutputDevice(_ deviceID: AudioObjectID) {
+        guard deviceID != kAudioObjectUnknown, deviceID != currentDeviceID else { return }
+        var addr = Self.address(kAudioHardwarePropertyDefaultOutputDevice, scope: kAudioObjectPropertyScopeGlobal)
+        var target = deviceID
+        let status = AudioObjectSetPropertyData(
+            AudioObjectID(kAudioObjectSystemObject),
+            &addr,
+            0,
+            nil,
+            UInt32(MemoryLayout<AudioObjectID>.size),
+            &target
+        )
+        if status == noErr {
+            refresh()
+        }
     }
 
     func setVolume(_ value: Double) {
@@ -75,6 +135,40 @@ final class OutputVolumeService: ObservableObject {
         isMuted = muted
     }
 
+    // MARK: - Device listeners
+
+    private func syncDeviceListeners(for device: AudioObjectID) {
+        guard device != observedDeviceID else { return }
+        removeDeviceListeners()
+        guard device != kAudioObjectUnknown else { return }
+
+        observedDeviceID = device
+        let selectors: [AudioObjectPropertySelector] = [
+            kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
+            kAudioDevicePropertyMute
+        ]
+        for selector in selectors {
+            var addr = Self.address(selector)
+            guard AudioObjectHasProperty(device, &addr) else { continue }
+            let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+                MainActor.assumeIsolated { self?.refresh() }
+            }
+            if AudioObjectAddPropertyListenerBlock(device, &addr, DispatchQueue.main, block) == noErr {
+                deviceListeners.append((addr, block))
+            }
+        }
+    }
+
+    private func removeDeviceListeners() {
+        guard observedDeviceID != kAudioObjectUnknown else { return }
+        for (addr, block) in deviceListeners {
+            var mutableAddr = addr
+            AudioObjectRemovePropertyListenerBlock(observedDeviceID, &mutableAddr, DispatchQueue.main, block)
+        }
+        deviceListeners.removeAll()
+        observedDeviceID = AudioObjectID(kAudioObjectUnknown)
+    }
+
     // MARK: - Core Audio
 
     private static func address(
@@ -82,6 +176,32 @@ final class OutputVolumeService: ObservableObject {
         scope: AudioObjectPropertyScope = kAudioDevicePropertyScopeOutput
     ) -> AudioObjectPropertyAddress {
         AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
+    }
+
+    private static func discoverOutputDevices() -> [AudioOutputDevice] {
+        var addr = address(kAudioHardwarePropertyDevices, scope: kAudioObjectPropertyScopeGlobal)
+        var size: UInt32 = 0
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        guard AudioObjectGetPropertyDataSize(system, &addr, 0, nil, &size) == noErr, size > 0 else { return [] }
+        var deviceIDs = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+        guard AudioObjectGetPropertyData(system, &addr, 0, nil, &size, &deviceIDs) == noErr else { return [] }
+
+        return deviceIDs.compactMap { id -> AudioOutputDevice? in
+            guard hasOutputChannels(id), let deviceName = name(of: id), !deviceName.isEmpty else { return nil }
+            return AudioOutputDevice(id: id, name: deviceName)
+        }
+        .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    private static func hasOutputChannels(_ device: AudioObjectID) -> Bool {
+        var addr = address(kAudioDevicePropertyStreamConfiguration, scope: kAudioDevicePropertyScopeOutput)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(device, &addr, 0, nil, &size) == noErr, size > 0 else { return false }
+        let raw = UnsafeMutableRawPointer.allocate(byteCount: Int(size), alignment: MemoryLayout<AudioBufferList>.alignment)
+        defer { raw.deallocate() }
+        guard AudioObjectGetPropertyData(device, &addr, 0, nil, &size, raw) == noErr else { return false }
+        let list = UnsafeMutableAudioBufferListPointer(raw.assumingMemoryBound(to: AudioBufferList.self))
+        return list.reduce(0) { $0 + Int($1.mNumberChannels) } > 0
     }
 
     private static func defaultOutputDevice() -> AudioObjectID? {

@@ -35,6 +35,9 @@ import Testing
         #expect(settings.dockHoverEffectsEnabled)
 
         // Anything that changes the desktop or needs Accessibility is opt-in.
+        #expect(!settings.monitorBattery)
+        #expect(!settings.monitorNetwork)
+        #expect(!settings.appVolumeBoostEnabled)
         #expect(!settings.customDockEnabled)
         #expect(!settings.dockShowRunningFromOtherProfiles)
         #expect(!settings.reverseMouseScroll)

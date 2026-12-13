@@ -28,20 +28,21 @@ The interface is available in English and Brazilian Portuguese. It follows the s
 
 ### Volume mixer
 - **Master volume and mute** of the default output device
-- **Per-app volume**: any app that is playing audio shows up in the panel with its own slider and mute button, up to 100%
+- **Per-app volume**: any app that is playing audio shows up in the panel with its own perceptual slider and mute button, up to 100%, with per-app levels saved across launches
 - Apps are controlled with Core Audio process taps, so this part needs **macOS 14.2 or later**. On older versions the mixer still controls the master volume
 - macOS asks for audio capture permission the first time you change an app's volume
 
 ### Flyby Dock
 An optional replacement for the macOS Dock, with the same glass look and profiles of apps.
 
-- **Profiles**: each profile is its own set of pinned apps, such as one for browsing and music and another for development
-- **Switch by scrolling** while the pointer is over the Dock. A trackpad swipe switches once per gesture, and each mouse wheel notch switches one profile. A column of dots shows which profile is active
+- **Profiles**: each profile is its own set of pinned apps, such as one for browsing and music and another for development, with reordering, inline delete confirmation and one-click undo
+- **Switch by scrolling** while the pointer is over the Dock. A trackpad swipe switches once per gesture, and each mouse wheel notch switches one profile. A column (or row) of dots shows which profile is active
 - **Drag and drop**: drag an app from Finder onto the Dock to pin it to the active profile, reorder icons by dragging, or drag a pinned app well outside the Dock to remove it
 - **Running apps** appear after the divider like on the native Dock. You can also show apps that are pinned to other profiles
-- **Downloads** icon: click it to see your latest files above the Dock and drag them to Finder, to other apps or to the Trash
-- **Trash** icon: opens the Trash, and files dropped on it are moved to the Trash. It always shows the empty icon, because macOS does not let apps see whether the Trash is full
-- **Auto-hide** on by default
+- **Customization**: pick the screen edge (Bottom, Left or Right), icon size (32–72 pt), preferred display when auto-hide is off, and whether to show Downloads and Trash
+- **Downloads** icon: click it to see your latest files beside/above the Dock and drag them to Finder, to other apps or to the Trash
+- **Trash** icon: opens the Trash, empties it from the context menu (with confirmation), and moves dropped files to the Trash. It always shows the empty icon, because macOS does not let apps see whether the Trash is full
+- **Auto-hide** on by default, ignoring shared edges between side-by-side displays
 - **Hover effects**: pick how an icon reacts under the pointer (Magnify, Lift, Bounce, Wiggle or Spin) in `Preferences > Dock`, or turn them off
 - Finder is fixed and shows in every profile
 - It is off by default. While it is on, the native Dock is hidden. Turning it off or quitting Flyby restores your original Dock settings, and if Flyby crashes it restores them on the next launch
@@ -56,8 +57,9 @@ macOS has a single "natural scrolling" switch for every device. Flyby lets you r
 
 ### App
 - **Launch at login**
+- **Settings backup**: export and import Flyby settings, Dock profiles and per-app audio levels as JSON in `Preferences > System`
 - **Menu bar icon** that can be hidden, and a choice of app icons
-- **Self-updating**: checks GitHub Releases at launch and every 5 hours. Installing is always a click in `Preferences > App updates`; the download is verified with `SHA256SUMS` and `codesign` before it replaces the app
+- **Self-updating**: checks GitHub Releases at launch and every 5 hours, previews release notes, and installs only on click in `Preferences > App updates`; downloads are verified with `SHA256SUMS`, `codesign`, and signing certificate match before replacing the app
 
 ## Requirements
 
@@ -72,10 +74,11 @@ If you just want to use Flyby, you do not need to build it:
 
 1. Download `Flyby-macos-arm64.dmg` from the [Releases page](https://github.com/femitz/flyby/releases).
 2. Open the DMG and drag `Flyby` onto the `Applications` shortcut.
-3. The app is ad-hoc signed but not notarized by Apple, so on first launch right-click `Flyby.app` in Applications and choose `Open` once. Alternatively, remove the quarantine flag:
+3. Releases are signed with a stable self-signed certificate (not Apple Developer ID / notarized), so Gatekeeper blocks the first launch. On macOS 15 (Sequoia) and later, try opening `Flyby.app`, then allow it in `System Settings > Privacy & Security` (`Open Anyway`), or remove the quarantine flag once:
    ```bash
    xattr -dr com.apple.quarantine /Applications/Flyby.app
    ```
+   (On macOS 13–14, right-clicking `Flyby.app` and choosing `Open` also works.)
 
 A `Flyby-macos-arm64.zip` with the bare app and a `SHA256SUMS` file to verify the downloads (`shasum -a 256 -c SHA256SUMS`) are published alongside the DMG.
 
@@ -86,8 +89,9 @@ Flyby asks for each permission only when you use the feature that needs it:
 | Permission | Used for | When it is asked |
 |------------|----------|------------------|
 | Audio capture | Per-app volume | The first time you change an app's volume |
-| Accessibility | Reversing the scroll direction | When you turn on `Inverter no mouse` or `Inverter no trackpad` |
+| Accessibility | Reversing the scroll direction | When you turn on `Reverse on mouse` or `Reverse on trackpad` |
 | Downloads folder | Listing your latest files in the Dock | The first time you click the Downloads icon |
+| Automation (Finder) | Emptying the Trash from the Dock | The first time you choose `Empty Trash…` in the Trash menu |
 
 If you update the app and a feature stops working, check that Flyby is still enabled in `System Settings > Privacy & Security`.
 
@@ -123,7 +127,7 @@ If macOS warns that the app is from an unidentified developer, right-click `Flyb
 
 ### 5. Add to Login Items (optional)
 - Open Flyby once from `/Applications/Flyby.app`
-- Enable `Abrir ao iniciar sessão` in the preferences
+- Enable `Open at login` in `Preferences > System`
 
 Running `swift run Flyby` also works for development, but it is not an `.app` bundle: the in-app updater will not install and permission prompts behave differently.
 
@@ -132,7 +136,7 @@ Run the unit tests with `swift test`.
 ## How It Works
 
 ### Menu bar
-The title shows the monitors you enabled and refreshes every 2 seconds:
+The title shows the monitors you enabled and updates at your configured refresh interval (5 seconds by default):
 ```
 CPU 12% · RAM 47% · Disk 63 GB
 ```
@@ -182,6 +186,7 @@ Flyby/
 │   │   └── DragGhost.swift
 │   └── Utilities/
 │       ├── Settings.swift                 # UserDefaults-backed settings
+│       ├── SettingsBackup.swift           # JSON export and import of settings, profiles and levels
 │       ├── Localization.swift             # Language and L10n: every UI string, pt-BR and English
 │       ├── AppIcon.swift                  # App icons drawn in code
 │       └── InstallerBackground.swift      # DMG background drawn in code
@@ -194,9 +199,8 @@ Flyby/
 ## Troubleshooting
 
 ### "App cannot be opened because it is from an unidentified developer"
-1. Right-click the app in Finder
-2. Select "Open"
-3. Click "Open" in the dialog
+- On macOS 15 (Sequoia)+: try opening `Flyby.app`, then go to `System Settings > Privacy & Security` and click `Open Anyway` (or run `xattr -dr com.apple.quarantine /Applications/Flyby.app`).
+- On macOS 13–14: right-click the app in Finder, choose `Open`, and confirm in the dialog.
 
 ### Flyby does not appear in Spotlight or Raycast yet
 - Confirm the app is installed as `Flyby.app` in `/Applications` or `~/Applications`
@@ -216,7 +220,7 @@ Only apps that are currently playing audio appear. Start playback and it shows u
 Flyby needs Accessibility access. Open `System Settings > Privacy & Security > Accessibility`, enable Flyby and wait a couple of seconds. After an update the old grant can go stale: remove Flyby from the list, add it again and toggle the option off and on.
 
 ### The macOS Dock is still hidden after Flyby closed
-Open Flyby again: with `Dock do Flyby` off it puts your original Dock settings back, and it also does that every time it quits normally. If you cannot open it, set auto-hide and its delay back in `System Settings > Desktop & Dock`.
+Open Flyby again: with `Flyby Dock` off it puts your original Dock settings back, and it also does that every time it quits normally. If you cannot open it, set auto-hide and its delay back in `System Settings > Desktop & Dock`.
 
 ## License
 
