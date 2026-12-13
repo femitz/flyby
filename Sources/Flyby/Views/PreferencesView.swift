@@ -16,6 +16,7 @@ struct PreferencesView: View {
     /// Held by @State without being observed: a scroll only redraws the indicator, not the sections.
     @State private var scrollMetrics = ScrollMetrics()
     @State private var backupStatus: FlybyBackupStatus?
+    @State private var permissionSnapshots: [PermissionSnapshot] = []
 
     private let intervals: [Double] = [1, 2, 5, 10, 30]
 
@@ -56,7 +57,10 @@ struct PreferencesView: View {
                     .offset(x: 12)
             }
         }
-        .onAppear { settings.refreshLaunchAtLogin() }
+        .onAppear {
+            settings.refreshLaunchAtLogin()
+            permissionSnapshots = PermissionsDiagnostics.snapshot()
+        }
     }
 
     private static let scrollSpace = "preferencesScroll"
@@ -186,6 +190,12 @@ struct PreferencesView: View {
 
             BrandDivider()
 
+            section(L10n.permissions) {
+                permissionsBox
+            }
+
+            BrandDivider()
+
             section(L10n.appUpdates) {
                 updateRow
                 if case .available = updater.state,
@@ -193,6 +203,50 @@ struct PreferencesView: View {
                     releaseNotesBox
                 }
             }
+        }
+    }
+
+    private var permissionsBox: some View {
+        VStack(spacing: 6) {
+            ForEach(permissionSnapshots) { item in
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(item.needsAttention ? Brand.ignicao : (item.state == .granted ? Brand.lua : Brand.orbita))
+                        .frame(width: 6, height: 6)
+                        .accessibilityHidden(true)
+                    Text(L10n.permissionName(item.permission))
+                        .font(Brand.sans(12, .medium))
+                        .foregroundStyle(Brand.lua)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    Text(L10n.permissionState(item.state))
+                        .font(Brand.mono(11))
+                        .foregroundStyle(item.needsAttention ? Brand.ignicao : Brand.poeira)
+                    Button {
+                        PermissionsDiagnostics.openSettings(for: item.permission)
+                    } label: {
+                        HStack(spacing: 2) {
+                            Text(L10n.settingsShort)
+                            Image(systemName: "arrow.up.forward")
+                                .font(.system(size: 9, weight: .semibold))
+                        }
+                        .font(Brand.mono(11))
+                        .foregroundStyle(Brand.textSoft)
+                        .padding(.horizontal, 7)
+                        .frame(minHeight: 24)
+                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Brand.orbita, lineWidth: 1))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(L10n.openSettings): \(L10n.permissionName(item.permission))")
+                }
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Brand.vacuo))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Brand.orbita, lineWidth: 1))
+        .onChange(of: scrollReverser.hasPermission) { _ in
+            permissionSnapshots = PermissionsDiagnostics.snapshot()
         }
     }
 

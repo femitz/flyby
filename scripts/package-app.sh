@@ -14,6 +14,7 @@ RESOURCES_DIR="${CONTENTS_DIR}/Resources"
 INFO_PLIST_SOURCE="${ROOT_DIR}/Resources/App/Info.plist"
 INFO_PLIST_DEST="${CONTENTS_DIR}/Info.plist"
 ICON_SOURCE="${ROOT_DIR}/Resources/App/${APP_NAME}.icns"
+FONTS_SOURCE="${ROOT_DIR}/Resources/Fonts"
 
 echo "Building ${APP_NAME} (${BUILD_CONFIGURATION})..."
 swift build -c "${BUILD_CONFIGURATION}"
@@ -44,6 +45,14 @@ fi
 
 if [[ -f "${ICON_SOURCE}" ]]; then
   cp "${ICON_SOURCE}" "${RESOURCES_DIR}/${APP_NAME}.icns"
+fi
+
+if [[ -d "${FONTS_SOURCE}" ]]; then
+  mkdir -p "${RESOURCES_DIR}/Fonts"
+  cp "${FONTS_SOURCE}"/*.ttf "${RESOURCES_DIR}/Fonts/" 2>/dev/null || true
+  if [[ -f "${FONTS_SOURCE}/OFL.txt" ]]; then
+    cp "${FONTS_SOURCE}/OFL.txt" "${RESOURCES_DIR}/Fonts/OFL.txt"
+  fi
 fi
 
 chmod +x "${MACOS_DIR}/${APP_NAME}"

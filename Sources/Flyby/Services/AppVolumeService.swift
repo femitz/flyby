@@ -55,6 +55,7 @@ final class AppVolumeService: ObservableObject {
     @Published private(set) var volumes: [String: Double] = [:]
     @Published private(set) var muted: Set<String> = []
     @Published private(set) var error: AppVolumeError?
+    @Published private(set) var hasVerifiedAudioCapture = false
 
     var isSupported: Bool {
         if #available(macOS 14.2, *) { return true }
@@ -265,6 +266,7 @@ final class AppVolumeService: ObservableObject {
         do {
             taps[app.id] = try AppTap(processObjectIDs: app.processObjectIDs, gain: gain)
             failedTapAppIDs.remove(app.id)
+            hasVerifiedAudioCapture = true
             error = nil
         } catch {
             // Preserve the user's saved volume/mute across transient failures (e.g. output

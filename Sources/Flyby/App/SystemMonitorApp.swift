@@ -24,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let settings = AppSettings.shared
     
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Brand.registerFonts()
         if exportIconsIfRequested() || exportInstallerBackgroundIfRequested() { return }
 
         NSApp.appearance = NSAppearance(named: .darkAqua)

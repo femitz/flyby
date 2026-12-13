@@ -187,6 +187,23 @@ enum L10n {
         }
     }
     static var language: String { tr("Idioma", "Language") }
+    static var permissions: String { tr("Permissões", "Permissions") }
+    static var settingsShort: String { tr("Ajustes", "Settings") }
+    static func permissionName(_ permission: FlybyPermission) -> String {
+        switch permission {
+        case .accessibility: return tr("Acessibilidade", "Accessibility")
+        case .audioCapture: return tr("Áudio do sistema", "System audio")
+        case .downloads: return tr("Pasta Downloads", "Downloads folder")
+        case .automationFinder: return tr("Automação (Finder)", "Automation (Finder)")
+        }
+    }
+    static func permissionState(_ state: PermissionState) -> String {
+        switch state {
+        case .granted: return tr("Permitido", "Allowed")
+        case .denied: return tr("Pendente", "Blocked")
+        case .onDemand: return tr("Sob demanda", "On demand")
+        }
+    }
     static var appUpdates: String { tr("Atualizações do app", "App updates") }
     static func version(_ value: String) -> String { tr("Versão \(value)", "Version \(value)") }
     static var install: String { tr("Instalar", "Install") }

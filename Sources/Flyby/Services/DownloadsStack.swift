@@ -15,13 +15,19 @@ enum DownloadsStack {
         ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads")
 
     private static let limit = 12
+    /// Observed access outcome from the most recent `recent()` call, without triggering TCC prompts.
+    private(set) static var lastAccessGranted: Bool?
 
     /// Newest first, by the date each item landed in Downloads.
     static func recent() -> [RecentDownload]? {
         let keys: [URLResourceKey] = [.addedToDirectoryDateKey, .creationDateKey]
         guard let items = try? FileManager.default.contentsOfDirectory(
             at: folder, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]
-        ) else { return nil }
+        ) else {
+            lastAccessGranted = false
+            return nil
+        }
+        lastAccessGranted = true
 
         func added(_ url: URL) -> Date {
             let values = try? url.resourceValues(forKeys: Set(keys))
