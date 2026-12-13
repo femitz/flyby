@@ -6,6 +6,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-13
+
+### Added
+- Flyby Dock profile switch feedback pill, clickable profile indicator dots, and richer icon context menus (*Hide/Show*, *Force Quit* with `Option`, and *Switch profile* submenu) (#12).
+- Clickable audio output device picker in the Mixer header and an opt-in per-app volume boost up to 200% with `tanh` soft-clipping in `Preferences > Monitors` (#12).
+- Direct System Settings shortcut below per-app audio capture errors and a silent **Permissions** status diagnostic panel in `Preferences` (#12).
+- On-demand top processes drawer when clicking the CPU or Memory rings (with a shortcut to Activity Monitor), plus opt-in **Battery** and **Network** telemetry monitors included in JSON backups (#12).
+- Bundled official `Geist` and `Geist Mono` brand typefaces (`Regular`, `Medium`, `SemiBold`) (#12).
+
+### Changed
+- Per-app volume uses a quadratic perceptual gain curve, and `OutputVolumeService` uses reactive Core Audio property listeners instead of 1-second polling (#12).
+- RAM telemetry now matches Activity Monitor's Memory Used calculation (`App + Wired + Compressed`) (#12).
+- `ScrollReverserService` runs its `CGEventTap` on a dedicated thread so UI activity cannot stall scrolling (#12).
+- Shared bounded `IconCache` across Dock, profile picker, and Downloads views, and standardized logging on `os.Logger` (#12).
+- Local packaged builds (`./scripts/package-app.sh`) stamp the latest git tag version into the built bundle (#12).
+
+### Fixed
+- Preserved saved per-app volume and mute levels across transient audio tap failures (#12).
+- Kept the Preferences panel open while modal JSON export/import file dialogs are active (#12).
+- Ignored shared borders between side-by-side displays when revealing an auto-hidden lateral Dock (#12).
+
 ## [1.6.0] - 2026-12-13
 
 ### Added
@@ -66,7 +87,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Added
 - Initial release of Flyby for Apple Silicon macOS: CPU, RAM, and thermal state monitoring, Core Audio per-app volume mixer, profile-based Flyby Dock, independent mouse/trackpad scroll direction reverser, and GitHub Releases updater.
 
-[Unreleased]: https://github.com/femitz/flyby/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/femitz/flyby/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/femitz/flyby/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/femitz/flyby/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/femitz/flyby/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/femitz/flyby/compare/v1.3.0...v1.4.0
