@@ -11,6 +11,7 @@ private let log = Logger(subsystem: "com.flyby.menubar", category: "scroll")
 /// macOS has a single "natural scrolling" switch for every device. This service sits
 /// in front of it with a session event tap that flips the deltas of scroll-wheel events
 /// coming from the chosen kind of device. Modifying events needs Accessibility access.
+@MainActor
 final class ScrollReverserService: ObservableObject {
     static let shared = ScrollReverserService()
 
@@ -126,11 +127,15 @@ final class ScrollReverserService: ObservableObject {
     /// There is no notification for an Accessibility grant, so poll while waiting for one.
     private func waitForPermission() {
         guard permissionTimer == nil else { return }
-        permissionTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
-            guard let self, AXIsProcessTrusted() else { return }
-            self.stopWaitingForPermission()
-            if self.tap == nil, self.reverseMouse || self.reverseTrackpad { self.installTap() }
+        let timer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, AXIsProcessTrusted() else { return }
+                self.stopWaitingForPermission()
+                if self.tap == nil, self.reverseMouse || self.reverseTrackpad { self.installTap() }
+            }
         }
+        timer.tolerance = 0.2
+        permissionTimer = timer
     }
 
     private func stopWaitingForPermission() {
@@ -142,14 +147,14 @@ final class ScrollReverserService: ObservableObject {
 
     /// Trackpad (and Magic Mouse) scrolls always carry a gesture or momentum phase;
     /// mouse wheels never do, even the "smooth" continuous ones.
-    fileprivate static func isTrackpad(_ event: CGEvent) -> Bool {
+    nonisolated fileprivate static func isTrackpad(_ event: CGEvent) -> Bool {
         let continuous = event.getIntegerValueField(.scrollWheelEventIsContinuous) != 0
         let phase = event.getIntegerValueField(.scrollWheelEventScrollPhase)
         let momentum = event.getIntegerValueField(.scrollWheelEventMomentumPhase)
         return continuous && (phase != 0 || momentum != 0)
     }
 
-    fileprivate static func reverse(_ event: CGEvent) {
+    nonisolated fileprivate static func reverse(_ event: CGEvent) {
         // Read everything first: setting one delta field makes CoreGraphics recompute the others.
         let delta1 = event.getIntegerValueField(.scrollWheelEventDeltaAxis1)
         let delta2 = event.getIntegerValueField(.scrollWheelEventDeltaAxis2)
@@ -174,19 +179,21 @@ private func scrollTapCallback(
     userInfo: UnsafeMutableRawPointer?
 ) -> Unmanaged<CGEvent>? {
     guard let userInfo else { return Unmanaged.passUnretained(event) }
-    let service = Unmanaged<ScrollReverserService>.fromOpaque(userInfo).takeUnretainedValue()
-
-    switch type {
-    case .tapDisabledByTimeout, .tapDisabledByUserInput:
-        log.notice("event tap disabled by system (\(type.rawValue, privacy: .public)), re-enabling")
-        service.reenableTap()
-    case .scrollWheel:
-        let trackpad = ScrollReverserService.isTrackpad(event)
-        if trackpad ? service.reverseTrackpad : service.reverseMouse {
-            ScrollReverserService.reverse(event)
+    // The tap source is added exclusively to CFRunLoopGetMain().
+    MainActor.assumeIsolated {
+        let service = Unmanaged<ScrollReverserService>.fromOpaque(userInfo).takeUnretainedValue()
+        switch type {
+        case .tapDisabledByTimeout, .tapDisabledByUserInput:
+            log.notice("event tap disabled by system (\(type.rawValue, privacy: .public)), re-enabling")
+            service.reenableTap()
+        case .scrollWheel:
+            let trackpad = ScrollReverserService.isTrackpad(event)
+            if trackpad ? service.reverseTrackpad : service.reverseMouse {
+                ScrollReverserService.reverse(event)
+            }
+        default:
+            break
         }
-    default:
-        break
     }
     return Unmanaged.passUnretained(event)
 }

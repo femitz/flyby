@@ -257,28 +257,37 @@ struct ProfileScrollGesture {
     private let threshold: CGFloat = 24
     private let wheelCooldown: TimeInterval = 0.18
 
-    mutating func step(for event: NSEvent) -> Int? {
-        // Momentum after the fingers lift never switches.
-        if !event.momentumPhase.isEmpty { return nil }
+    mutating func step(for event: NSEvent, now: Date = Date()) -> Int? {
+        step(deltaY: event.scrollingDeltaY, phase: event.phase, momentumPhase: event.momentumPhase, now: now)
+    }
 
-        let delta = event.scrollingDeltaY
-        if event.phase.isEmpty {
+    /// Pure scroll-gesture reducer so trackpad phases, momentum, and mouse wheel cooldown are testable.
+    mutating func step(
+        deltaY: CGFloat,
+        phase: NSEvent.Phase,
+        momentumPhase: NSEvent.Phase,
+        now: Date = Date()
+    ) -> Int? {
+        // Momentum after the fingers lift never switches.
+        if !momentumPhase.isEmpty { return nil }
+
+        if phase.isEmpty {
             // Mouse wheel.
-            guard delta != 0, Date().timeIntervalSince(lastWheelStep) > wheelCooldown else { return nil }
-            lastWheelStep = Date()
-            return direction(delta)
+            guard deltaY != 0, now.timeIntervalSince(lastWheelStep) > wheelCooldown else { return nil }
+            lastWheelStep = now
+            return direction(deltaY)
         }
 
-        if event.phase.contains(.began) || event.phase.contains(.mayBegin) {
+        if phase.contains(.began) || phase.contains(.mayBegin) {
             accumulated = 0
             firedThisGesture = false
         }
-        if event.phase.contains(.ended) || event.phase.contains(.cancelled) {
+        if phase.contains(.ended) || phase.contains(.cancelled) {
             firedThisGesture = false
             return nil
         }
         guard !firedThisGesture else { return nil }
-        accumulated += delta
+        accumulated += deltaY
         guard abs(accumulated) >= threshold else { return nil }
         firedThisGesture = true
         return direction(accumulated)

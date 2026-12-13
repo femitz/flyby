@@ -1,7 +1,7 @@
 name: Test
 
-# Runs the unit tests on every pull request and on pushes to main. Release builds stay in
-# build.yml, which only runs on version tags.
+# Runs unit tests and verifies the release build and app packaging on every pull request
+# and push to main. DMG creation and GitHub Releases stay in build.yml (version tags).
 on:
   pull_request:
   push:
@@ -27,3 +27,8 @@ jobs:
 
       - name: Run tests
         run: swift test
+
+      - name: Verify release build and app packaging
+        run: |
+          swift build -c release
+          ./scripts/package-app.sh
