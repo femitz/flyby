@@ -31,17 +31,18 @@ final class DockDrag: ObservableObject {
     struct Session {
         let entry: DockEntry
         let origin: Section
-        /// Left edge of the profile row and the width of one icon, taken when the drag
-        /// starts. Icons are all the same width, so slot positions stay valid while the row
-        /// reflows around the dragged icon.
+        let isVertical: Bool
+        /// Start edge of the profile row/column and the extent of one icon along the primary axis,
+        /// taken when the drag starts. Icons are all the same size, so slot positions stay valid
+        /// while the row/column reflows around the dragged icon.
         let profileStart: CGFloat
-        let slotWidth: CGFloat
+        let slotExtent: CGFloat
         /// Profile apps other than the dragged one.
         let otherCount: Int
         var location: CGPoint
         /// The pointer on screen, for the floating icon's window.
         var screenLocation: NSPoint
-        /// Where it would land in the profile; nil when it is outside the profile row.
+        /// Where it would land in the profile; nil when it is outside the profile row/column.
         var targetIndex: Int?
         /// A profile app far enough outside the dock: releasing removes it from the profile.
         var removing = false
@@ -49,26 +50,30 @@ final class DockDrag: ObservableObject {
 
     /// How far outside the glass a profile app must go before releasing removes it, so a
     /// drag that only slips off the row cancels instead.
-    private static let removeMargin = CGSize(width: 24, height: 50)
+    nonisolated private static let removeMargin = CGSize(width: 24, height: 50)
 
     var slots: [Slot] = []
     @Published var session: Session?
 
     /// A press on a profile or open app; nil for Finder, Downloads, the Trash or empty space.
-    func begin(at point: CGPoint, screen: NSPoint, service: DockService) -> Bool {
+    func begin(at point: CGPoint, screen: NSPoint, service: DockService, isVertical: Bool = false) -> Bool {
         guard let slot = slots.first(where: { $0.section != .fixed && $0.frame.contains(point) }),
               let entry = (service.profileApps + service.running).first(where: { $0.id == slot.id })
         else { return false }
 
-        let profileSlots = slots.filter { $0.section == .profile }.sorted { $0.frame.minX < $1.frame.minX }
-        let start = profileSlots.first?.frame.minX
-            ?? slots.filter { $0.section == .fixed }.map(\.frame.maxX).max().map { $0 + 2 }
-            ?? slot.frame.minX
+        let profileSlots = slots
+            .filter { $0.section == .profile }
+            .sorted { isVertical ? $0.frame.minY < $1.frame.minY : $0.frame.minX < $1.frame.minX }
+        let start = (isVertical ? profileSlots.first?.frame.minY : profileSlots.first?.frame.minX)
+            ?? slots.filter { $0.section == .fixed }.map { isVertical ? $0.frame.maxY : $0.frame.maxX }.max().map { $0 + 2 }
+            ?? (isVertical ? slot.frame.minY : slot.frame.minX)
+        let extent = (isVertical ? slot.frame.height : slot.frame.width) + 2
         session = Session(
             entry: entry,
             origin: slot.section,
+            isVertical: isVertical,
             profileStart: start,
-            slotWidth: slot.frame.width + 2,
+            slotExtent: extent,
             otherCount: profileSlots.count - (slot.section == .profile ? 1 : 0),
             location: point,
             screenLocation: screen,
@@ -77,22 +82,47 @@ final class DockDrag: ObservableObject {
         return true
     }
 
-    /// `glass` is the dock's visible body in the view's coordinates (below the label headroom).
+    /// Pure drag calculation for landing slot and removal state, supporting both horizontal and vertical docks.
+    nonisolated static func evaluateDrag(
+        point: CGPoint,
+        glass: CGRect,
+        origin: Section,
+        isVertical: Bool,
+        profileStart: CGFloat,
+        slotExtent: CGFloat,
+        otherCount: Int
+    ) -> (targetIndex: Int?, removing: Bool) {
+        let margin = isVertical
+            ? CGSize(width: removeMargin.height, height: removeMargin.width)
+            : removeMargin
+        let removing = origin == .profile && !glass.insetBy(dx: -margin.width, dy: -margin.height).contains(point)
+        guard slotExtent > 0 else { return (nil, removing) }
+        let coord = isVertical ? point.y : point.x
+        let position = (coord - profileStart) / slotExtent
+        let inTrack = position >= -0.5 && position < CGFloat(otherCount + 1) + 0.5
+            && (isVertical ? true : point.y > -60)
+        let target = inTrack && !removing ? min(max(Int(position.rounded(.down)), 0), otherCount) : nil
+        return (target, removing)
+    }
+
+    /// `glass` is the dock's visible body in the view's coordinates (excluding label headroom).
     func move(to point: CGPoint, screen: NSPoint, glass: CGRect) {
         guard var current = session else { return }
         current.location = point
         current.screenLocation = screen
         let wasRemoving = current.removing
-        current.removing = current.origin == .profile
-            && !glass.insetBy(dx: -Self.removeMargin.width, dy: -Self.removeMargin.height).contains(point)
-        // Position in slots from the row's left edge. With the dragged icon in it the row has
-        // otherCount + 1 slots, and the one under the pointer becomes the gap: slot k spans
-        // [k, k + 1), so pressing an icon and starting to drag leaves it where it was.
-        let position = (point.x - current.profileStart) / current.slotWidth
-        let inRow = position >= -0.5 && position < CGFloat(current.otherCount + 1) + 0.5 && point.y > -60
-        let target = inRow && !current.removing ? min(max(Int(position.rounded(.down)), 0), current.otherCount) : nil
-        if target != current.targetIndex || current.removing != wasRemoving {
-            current.targetIndex = target
+        let evaluation = Self.evaluateDrag(
+            point: point,
+            glass: glass,
+            origin: current.origin,
+            isVertical: current.isVertical,
+            profileStart: current.profileStart,
+            slotExtent: current.slotExtent,
+            otherCount: current.otherCount
+        )
+        current.removing = evaluation.removing
+        if evaluation.targetIndex != current.targetIndex || current.removing != wasRemoving {
+            current.targetIndex = evaluation.targetIndex
             withAnimation(.easeOut(duration: 0.15)) { session = current }
         } else {
             session = current
@@ -162,7 +192,12 @@ private final class DockHostingView<Content: View>: NSHostingView<Content> {
         let point = convert(event.locationInWindow, from: nil)
         let screen = window?.convertPoint(toScreen: event.locationInWindow) ?? NSEvent.mouseLocation
         pointer?.location = point
-        let glass = bounds.divided(atDistance: DockView.labelHeadroom, from: .minYEdge).remainder
+        let position = AppSettings.shared.dockPosition
+        let glass: CGRect = switch position {
+        case .bottom: bounds.divided(atDistance: DockView.labelHeadroom, from: .minYEdge).remainder
+        case .left: bounds.divided(atDistance: DockView.sideLabelHeadroom, from: .maxXEdge).remainder
+        case .right: bounds.divided(atDistance: DockView.sideLabelHeadroom, from: .minXEdge).remainder
+        }
 
         if drag.session != nil {
             drag.move(to: point, screen: screen, glass: glass)
@@ -171,7 +206,7 @@ private final class DockHostingView<Content: View>: NSHostingView<Content> {
         if let down = mouseDownEvent {
             let start = convert(down.locationInWindow, from: nil)
             if hypot(point.x - start.x, point.y - start.y) > 4,
-               drag.begin(at: start, screen: screen, service: .shared) {
+               drag.begin(at: start, screen: screen, service: .shared, isVertical: position.isVertical) {
                 mouseDownEvent = nil
                 cancelButtonPress(event)
                 drag.move(to: point, screen: screen, glass: glass)
@@ -222,28 +257,37 @@ struct ProfileScrollGesture {
     private let threshold: CGFloat = 24
     private let wheelCooldown: TimeInterval = 0.18
 
-    mutating func step(for event: NSEvent) -> Int? {
-        // Momentum after the fingers lift never switches.
-        if !event.momentumPhase.isEmpty { return nil }
+    mutating func step(for event: NSEvent, now: Date = Date()) -> Int? {
+        step(deltaY: event.scrollingDeltaY, phase: event.phase, momentumPhase: event.momentumPhase, now: now)
+    }
 
-        let delta = event.scrollingDeltaY
-        if event.phase.isEmpty {
+    /// Pure scroll-gesture reducer so trackpad phases, momentum, and mouse wheel cooldown are testable.
+    mutating func step(
+        deltaY: CGFloat,
+        phase: NSEvent.Phase,
+        momentumPhase: NSEvent.Phase,
+        now: Date = Date()
+    ) -> Int? {
+        // Momentum after the fingers lift never switches.
+        if !momentumPhase.isEmpty { return nil }
+
+        if phase.isEmpty {
             // Mouse wheel.
-            guard delta != 0, Date().timeIntervalSince(lastWheelStep) > wheelCooldown else { return nil }
-            lastWheelStep = Date()
-            return direction(delta)
+            guard deltaY != 0, now.timeIntervalSince(lastWheelStep) > wheelCooldown else { return nil }
+            lastWheelStep = now
+            return direction(deltaY)
         }
 
-        if event.phase.contains(.began) || event.phase.contains(.mayBegin) {
+        if phase.contains(.began) || phase.contains(.mayBegin) {
             accumulated = 0
             firedThisGesture = false
         }
-        if event.phase.contains(.ended) || event.phase.contains(.cancelled) {
+        if phase.contains(.ended) || phase.contains(.cancelled) {
             firedThisGesture = false
             return nil
         }
         guard !firedThisGesture else { return nil }
-        accumulated += delta
+        accumulated += deltaY
         guard abs(accumulated) >= threshold else { return nil }
         firedThisGesture = true
         return direction(accumulated)
@@ -268,15 +312,14 @@ final class DockPanelController {
     private let panel: DockPanel
     private let hostingView: DockHostingView<DockView>
     private var observers: [NSObjectProtocol] = []
-    private var settingsObservation: AnyCancellable?
-    private var dragObservation: AnyCancellable?
-    private var ghostObservation: AnyCancellable?
+    private var cancellables = Set<AnyCancellable>()
     private lazy var ghost = DragGhost(level: panel.level)
     private let drag = DockDrag()
     private lazy var downloads = DownloadsPopover(level: panel.level)
 
     private var isShown = false
     private var autoHide = AppSettings.shared.dockAutoHide
+    private var position = AppSettings.shared.dockPosition
     private var revealed = false
     private var dockScreen: NSScreen?
     private var pointerLastInside = Date()
@@ -324,26 +367,56 @@ final class DockPanelController {
 
         showDownloads = { [weak self] in self?.toggleDownloads() }
 
-        // Re-center once a drag ends; during it the dock keeps its left edge (see reposition).
-        dragObservation = drag.$session
+        // Re-center once a drag ends; during it the dock keeps its anchor edge (see reposition).
+        drag.$session
             .map { $0 == nil }
             .removeDuplicates()
             .dropFirst()
             .filter { $0 }
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.reposition(animated: true) }
+            .store(in: &cancellables)
 
-        ghostObservation = drag.$session
+        drag.$session
             .sink { [weak self] session in
                 guard let self else { return }
                 if let session { self.ghost.show(session) } else { self.ghost.hide() }
             }
+            .store(in: &cancellables)
 
-        settingsObservation = AppSettings.shared.$dockAutoHide
+        let settings = AppSettings.shared
+        settings.$dockAutoHide
             .dropFirst()
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] in self?.setAutoHide($0) }
+            .store(in: &cancellables)
+
+        settings.$dockPosition
+            .dropFirst()
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] newPosition in
+                guard let self else { return }
+                self.downloads.close()
+                self.position = newPosition
+                DispatchQueue.main.async { self.reposition() }
+            }
+            .store(in: &cancellables)
+
+        Publishers.Merge4(
+            settings.$dockIconSize.dropFirst().map { _ in () },
+            settings.$dockShowDownloads.dropFirst().map { _ in () },
+            settings.$dockShowTrash.dropFirst().map { _ in () },
+            settings.$dockDisplayID.dropFirst().map { _ in () }
+        )
+        .receive(on: DispatchQueue.main)
+        .sink { [weak self] _ in
+            guard let self else { return }
+            self.downloads.close()
+            DispatchQueue.main.async { self.reposition() }
+        }
+        .store(in: &cancellables)
     }
 
     func show() {
@@ -356,10 +429,18 @@ final class DockPanelController {
         }
     }
 
-    /// Above the clicked icon (the pointer is on it), a little over the glass.
+    /// Above (or beside, on vertical docks) the clicked Downloads icon.
     private func toggleDownloads() {
-        let anchor = NSPoint(x: NSEvent.mouseLocation.x, y: panel.frame.maxY - DockView.labelHeadroom + 8)
-        downloads.toggle(above: anchor, on: panel.screen)
+        let mouse = NSEvent.mouseLocation
+        let anchor: NSPoint = switch position {
+        case .bottom:
+            NSPoint(x: mouse.x, y: panel.frame.maxY - DockView.labelHeadroom + 8)
+        case .left:
+            NSPoint(x: panel.frame.maxX - DockView.sideLabelHeadroom + 8, y: mouse.y)
+        case .right:
+            NSPoint(x: panel.frame.minX + DockView.sideLabelHeadroom - 8, y: mouse.y)
+        }
+        downloads.toggle(anchor: anchor, position: position, on: panel.screen)
     }
 
     func hide() {
@@ -430,11 +511,19 @@ final class DockPanelController {
         }
     }
 
+    nonisolated static func isPointerAtEdge(_ point: NSPoint, screenFrame: NSRect, position: DockPosition) -> Bool {
+        switch position {
+        case .bottom: return point.y <= screenFrame.minY + 1
+        case .left: return point.x <= screenFrame.minX + 1
+        case .right: return point.x >= screenFrame.maxX - 1
+        }
+    }
+
     private func checkEdgeReveal() {
         guard isShown, autoHide, !revealed else { return }
         let mouse = NSEvent.mouseLocation
         guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }),
-              mouse.y <= screen.frame.minY + 1 else { return }
+              Self.isPointerAtEdge(mouse, screenFrame: screen.frame, position: position) else { return }
         dockScreen = screen
         pointerLastInside = Date()
         reveal(animated: true)
@@ -466,17 +555,66 @@ final class DockPanelController {
         }
 
         let mouse = NSEvent.mouseLocation
-        // The dock plus the strip under it, down to the screen edge the pointer came from.
-        var zone = panel.frame.insetBy(dx: -10, dy: 0)
-        let bottom = (dockScreen ?? panel.screen)?.frame.minY ?? zone.minY
-        zone.size.height = zone.maxY - bottom
-        zone.origin.y = bottom
+        let screenFrame = (dockScreen ?? panel.screen)?.frame
+        let zone = Self.keepOpenZone(
+            panelFrame: panel.frame,
+            screenFrame: screenFrame,
+            position: position,
+            labelHeadroom: DockView.labelHeadroom,
+            sideLabelHeadroom: DockView.sideLabelHeadroom
+        )
         // The Downloads panel and icon drags keep the dock up: files must reach the Trash, and
-        // an icon may wander above the dock while it is being placed.
+        // an icon may wander past the dock while it is being placed.
         if NSMouseInRect(mouse, zone, false) || downloads.isShown || drag.session != nil {
             pointerLastInside = Date()
         } else if Date().timeIntervalSince(pointerLastInside) > hideDelay {
             conceal()
+        }
+    }
+
+    /// The screen rectangle that keeps an auto-hidden dock open: the glass plus the thin gap
+    /// to the screen edge, excluding the wide transparent label headroom on vertical docks.
+    nonisolated static func keepOpenZone(
+        panelFrame: NSRect,
+        screenFrame: NSRect?,
+        position: DockPosition,
+        labelHeadroom: CGFloat,
+        sideLabelHeadroom: CGFloat
+    ) -> NSRect {
+        switch position {
+        case .bottom:
+            var zone = panelFrame.insetBy(dx: -10, dy: 0)
+            let bottom = screenFrame?.minY ?? zone.minY
+            zone.size.height = zone.maxY - bottom
+            zone.origin.y = bottom
+            return zone
+        case .left:
+            let glassWidth = max(40, panelFrame.width - sideLabelHeadroom)
+            let left = screenFrame?.minX ?? panelFrame.minX
+            return NSRect(
+                x: left,
+                y: panelFrame.minY - 10,
+                width: (panelFrame.minX + glassWidth + 10) - left,
+                height: panelFrame.height + 20
+            )
+        case .right:
+            let glassWidth = max(40, panelFrame.width - sideLabelHeadroom)
+            let glassMinX = panelFrame.maxX - glassWidth - 10
+            let right = screenFrame?.maxX ?? panelFrame.maxX
+            return NSRect(
+                x: glassMinX,
+                y: panelFrame.minY - 10,
+                width: right - glassMinX,
+                height: panelFrame.height + 20
+            )
+        }
+    }
+
+    nonisolated static func slideOffset(for position: DockPosition, distance: CGFloat) -> CGSize {
+        switch position {
+        case .bottom: return CGSize(width: 0, height: -distance)
+        case .left: return CGSize(width: -distance, height: 0)
+        case .right: return CGSize(width: distance, height: 0)
         }
     }
 
@@ -490,8 +628,9 @@ final class DockPanelController {
             panel.invalidateShadow()
             return
         }
+        let offset = Self.slideOffset(for: position, distance: slide)
         panel.alphaValue = 0
-        panel.setFrame(target.offsetBy(dx: 0, dy: -slide), display: false)
+        panel.setFrame(target.offsetBy(dx: offset.width, dy: offset.height), display: false)
         panel.orderFrontRegardless()
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.18
@@ -508,7 +647,8 @@ final class DockPanelController {
         if NSEvent.pressedMouseButtons == 0 {
             stopPolling()
         }
-        let frame = panel.frame.offsetBy(dx: 0, dy: -slide)
+        let offset = Self.slideOffset(for: position, distance: slide)
+        let frame = panel.frame.offsetBy(dx: offset.width, dy: offset.height)
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.15
             context.timingFunction = CAMediaTimingFunction(name: .easeIn)
@@ -524,24 +664,73 @@ final class DockPanelController {
 
     // MARK: Layout
 
-    /// Centered on the dock's screen (the menu bar screen unless auto-hide picked another),
-    /// on top of `visibleFrame` so it never overlaps a visible native Dock.
-    private func targetFrame() -> NSRect? {
-        guard let screen = dockScreen ?? NSScreen.screens.first else { return nil }
-        let size = hostingView.fittingSize
-        guard size.width > 0 else { return nil }
-        let origin = NSPoint(
-            x: (screen.frame.midX - size.width / 2).rounded(),
-            y: screen.visibleFrame.minY + 4
-        )
+    /// Picks the screen matching `preferredDisplayID` (when non-zero), falling back to the first screen.
+    nonisolated static func selectScreenIndex(displayIDs: [UInt32], preferredDisplayID: UInt32) -> Int? {
+        guard !displayIDs.isEmpty else { return nil }
+        if preferredDisplayID != 0, let match = displayIDs.firstIndex(of: preferredDisplayID) {
+            return match
+        }
+        return 0
+    }
+
+    /// Places a dock of `size` centered along the chosen screen edge inside `visibleFrame`.
+    nonisolated static func dockFrame(
+        size: NSSize,
+        position: DockPosition,
+        screenFrame: NSRect,
+        visibleFrame: NSRect
+    ) -> NSRect {
+        let origin: NSPoint
+        switch position {
+        case .bottom:
+            origin = NSPoint(
+                x: (screenFrame.midX - size.width / 2).rounded(),
+                y: visibleFrame.minY + 4
+            )
+        case .left:
+            origin = NSPoint(
+                x: visibleFrame.minX + 4,
+                y: (visibleFrame.midY - size.height / 2).rounded()
+            )
+        case .right:
+            origin = NSPoint(
+                x: visibleFrame.maxX - size.width - 4,
+                y: (visibleFrame.midY - size.height / 2).rounded()
+            )
+        }
         return NSRect(origin: origin, size: size)
+    }
+
+    private func preferredScreen() -> NSScreen? {
+        if let dockScreen { return dockScreen }
+        let screens = NSScreen.screens
+        let ids = screens.map(\.flybyDisplayID)
+        guard let index = Self.selectScreenIndex(displayIDs: ids, preferredDisplayID: AppSettings.shared.dockDisplayID) else {
+            return nil
+        }
+        return screens[index]
+    }
+
+    /// Centered on the dock's screen (auto-hide picks whichever edge the pointer touched;
+    /// otherwise the user's chosen display), inside `visibleFrame`.
+    private func targetFrame() -> NSRect? {
+        guard let screen = preferredScreen() else { return nil }
+        let size = hostingView.fittingSize
+        guard size.width > 0, size.height > 0 else { return nil }
+        return Self.dockFrame(size: size, position: position, screenFrame: screen.frame, visibleFrame: screen.visibleFrame)
     }
 
     private func reposition(animated: Bool = false) {
         guard revealed, var target = targetFrame() else { return }
-        // While an icon is dragged the width can change; re-centering would slide the dock
-        // under the pointer and move the landing spot, so the left edge stays put.
-        if drag.session != nil { target.origin.x = panel.frame.origin.x }
+        // While an icon is dragged the dock's length can change; re-centering would slide the
+        // dock under the pointer and move the landing spot, so its start edge stays put.
+        if drag.session != nil {
+            if position.isVertical {
+                target.origin.y = panel.frame.maxY - target.height
+            } else {
+                target.origin.x = panel.frame.origin.x
+            }
+        }
         guard panel.frame != target else { return }
         if animated {
             NSAnimationContext.runAnimationGroup { context in
@@ -554,5 +743,11 @@ final class DockPanelController {
             panel.setFrame(target, display: true)
             panel.invalidateShadow()
         }
+    }
+}
+
+extension NSScreen {
+    var flybyDisplayID: UInt32 {
+        (deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
     }
 }

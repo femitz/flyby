@@ -9,7 +9,7 @@ final class DragGhost {
     private let panel: NSPanel
     private let model = DragGhostModel()
 
-    private static let size = NSSize(width: 120, height: 92)
+    private static let size = NSSize(width: 132, height: 116)
 
     init(level: NSWindow.Level) {
         panel = NSPanel(
@@ -32,10 +32,11 @@ final class DragGhost {
     func show(_ session: DockDrag.Session) {
         if model.entry?.id != session.entry.id { model.entry = session.entry }
         if model.removing != session.removing { model.removing = session.removing }
+        let iconSide = CGFloat(AppSettings.shared.dockIconSize)
         // The icon's center sits on the pointer; the label space is above it.
         let origin = NSPoint(
             x: session.screenLocation.x - Self.size.width / 2,
-            y: session.screenLocation.y - 24 - 4
+            y: session.screenLocation.y - iconSide / 2 - 4
         )
         panel.setFrameOrigin(origin)
         if !panel.isVisible { panel.orderFrontRegardless() }
@@ -70,15 +71,16 @@ private struct DragGhostView: View {
                 .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 0.5))
                 .opacity(model.removing ? 1 : 0)
             if let entry = model.entry {
+                let side = CGFloat(settings.dockIconSize)
                 Image(nsImage: entry.icon)
                     .resizable()
                     .interpolation(.high)
-                    .frame(width: 48, height: 48)
+                    .frame(width: side, height: side)
                     .opacity(model.removing ? 0.55 : 1)
                     .shadow(color: .black.opacity(0.35), radius: 6, y: 3)
             }
         }
-        .frame(width: 120, height: 92, alignment: .bottom)
+        .frame(width: 132, height: 116, alignment: .bottom)
         .padding(.bottom, 4)
         .animation(.easeOut(duration: 0.12), value: model.removing)
     }

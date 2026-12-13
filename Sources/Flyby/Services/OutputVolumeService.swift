@@ -3,6 +3,7 @@ import CoreAudio
 import Foundation
 
 /// Master volume / mute of the default output device (the mixer's "Saída geral" row).
+@MainActor
 final class OutputVolumeService: ObservableObject {
     static let shared = OutputVolumeService()
 
@@ -21,9 +22,11 @@ final class OutputVolumeService: ObservableObject {
     func startPolling() {
         refresh()
         guard timer == nil else { return }
-        timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-            self?.refresh()
+        let timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refresh() }
         }
+        timer.tolerance = 0.1
+        self.timer = timer
     }
 
     func stopPolling() {

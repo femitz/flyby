@@ -42,8 +42,13 @@ enum DockHoverEffect: String, CaseIterable, Identifiable {
 
 extension View {
     /// Applies `effect` to an icon `side` points wide while `active`; nil draws it still.
-    func dockHoverEffect(_ effect: DockHoverEffect?, active: Bool, side: CGFloat) -> some View {
-        modifier(HoverEffectModifier(effect: effect, active: active, side: side))
+    func dockHoverEffect(
+        _ effect: DockHoverEffect?,
+        active: Bool,
+        side: CGFloat,
+        position: DockPosition = .bottom
+    ) -> some View {
+        modifier(HoverEffectModifier(effect: effect, active: active, side: side, position: position))
     }
 }
 
@@ -51,16 +56,35 @@ private struct HoverEffectModifier: ViewModifier {
     let effect: DockHoverEffect?
     let active: Bool
     let side: CGFloat
+    let position: DockPosition
 
     /// Counts the one-shot plays. A play is this value animating from n to n + 1, so a new
     /// one never has to reset the previous one first.
     @State private var plays: CGFloat = 0
 
+    private var magnifyAnchor: UnitPoint {
+        switch position {
+        case .bottom: return .bottom
+        case .left: return .leading
+        case .right: return .trailing
+        }
+    }
+
+    private var liftOffset: CGSize {
+        guard effect == .lift && active else { return .zero }
+        let distance = side * DockHoverEffect.liftFraction
+        switch position {
+        case .bottom: return CGSize(width: 0, height: -distance)
+        case .left: return CGSize(width: distance, height: 0)
+        case .right: return CGSize(width: -distance, height: 0)
+        }
+    }
+
     func body(content: Content) -> some View {
         content
-            .modifier(OneShotEffect(effect: effect, progress: plays, side: side))
-            .scaleEffect(effect == .magnify && active ? DockHoverEffect.magnifyScale : 1, anchor: .bottom)
-            .offset(y: effect == .lift && active ? -side * DockHoverEffect.liftFraction : 0)
+            .modifier(OneShotEffect(effect: effect, progress: plays, side: side, position: position))
+            .scaleEffect(effect == .magnify && active ? DockHoverEffect.magnifyScale : 1, anchor: magnifyAnchor)
+            .offset(liftOffset)
             .animation(.spring(response: 0.28, dampingFraction: 0.62), value: active)
             .onChange(of: active) { isActive in
                 guard isActive, let effect, effect.playsOnce else { return }
@@ -74,6 +98,7 @@ private struct OneShotEffect: ViewModifier, Animatable {
     let effect: DockHoverEffect?
     var progress: CGFloat
     let side: CGFloat
+    let position: DockPosition
 
     var animatableData: CGFloat {
         get { progress }
@@ -82,8 +107,14 @@ private struct OneShotEffect: ViewModifier, Animatable {
 
     func body(content: Content) -> some View {
         let t = progress - progress.rounded(.down)
+        let hop = effect == .bounce ? bounceHeight(t) : 0
+        let bounceOffset: CGSize = switch position {
+        case .bottom: CGSize(width: 0, height: -hop)
+        case .left: CGSize(width: hop, height: 0)
+        case .right: CGSize(width: -hop, height: 0)
+        }
         return content
-            .offset(y: effect == .bounce ? -bounceHeight(t) : 0)
+            .offset(bounceOffset)
             .rotationEffect(.degrees(effect == .wiggle ? wiggleAngle(t) : 0))
             .rotation3DEffect(
                 .degrees(effect == .spin ? 360 * smoothstep(t) : 0),

@@ -43,8 +43,8 @@ final class DownloadsPopover {
         }
     }
 
-    /// Opens above `anchor` (screen point: horizontal center, bottom edge), or closes if open.
-    func toggle(above anchor: NSPoint, on screen: NSScreen?) {
+    /// Opens near `anchor` (screen point) according to `position`, or closes if already open.
+    func toggle(anchor: NSPoint, position: DockPosition = .bottom, on screen: NSScreen?) {
         if isShown { close(); return }
         guard Date().timeIntervalSince(closedByClickAt) > 0.3 else { return }
 
@@ -53,9 +53,21 @@ final class DownloadsPopover {
         host.layoutSubtreeIfNeeded()
         let size = host.fittingSize
         let bounds = (screen ?? NSScreen.screens.first)?.visibleFrame ?? .zero
-        var x = anchor.x - size.width / 2
-        x = min(max(x, bounds.minX + 8), bounds.maxX - size.width - 8)
-        panel.setFrame(NSRect(x: x.rounded(), y: anchor.y, width: size.width, height: size.height), display: true)
+        let origin: NSPoint
+        switch position {
+        case .bottom:
+            let x = min(max(anchor.x - size.width / 2, bounds.minX + 8), bounds.maxX - size.width - 8)
+            origin = NSPoint(x: x.rounded(), y: anchor.y.rounded())
+        case .left:
+            let x = min(anchor.x, bounds.maxX - size.width - 8)
+            let y = min(max(anchor.y - size.height / 2, bounds.minY + 8), bounds.maxY - size.height - 8)
+            origin = NSPoint(x: x.rounded(), y: y.rounded())
+        case .right:
+            let x = max(anchor.x - size.width, bounds.minX + 8)
+            let y = min(max(anchor.y - size.height / 2, bounds.minY + 8), bounds.maxY - size.height - 8)
+            origin = NSPoint(x: x.rounded(), y: y.rounded())
+        }
+        panel.setFrame(NSRect(origin: origin, size: size), display: true)
         panel.orderFrontRegardless()
         panel.invalidateShadow()
         startMonitoring()

@@ -117,4 +117,12 @@ import Testing
         // Identical snapshots yield 0 instead of NaN.
         #expect(SystemMonitorService.cpuUsageFraction(previous: prev, current: prev) == 0)
     }
+
+    @Test func ramUsagePercentHandlesNormalAndZeroTotal() {
+        let normal = RAMInfo(totalGB: 16, usedGB: 12, freeGB: 4)
+        #expect(normal.usagePercent == 0.75)
+
+        let zero = RAMInfo(totalGB: 0, usedGB: 4, freeGB: 0)
+        #expect(zero.usagePercent == 0)
+    }
 }

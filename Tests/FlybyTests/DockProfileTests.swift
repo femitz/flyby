@@ -81,4 +81,53 @@ import Testing
         p.place(item("x"), at: index)
         #expect(ids(p) == expected)
     }
+
+    // MARK: Profile list reordering & restore
+
+    @Test func moveProfileByOffsetReordersAndClamps() {
+        let a = DockProfile(id: UUID(), name: "A", items: [])
+        let b = DockProfile(id: UUID(), name: "B", items: [])
+        let c = DockProfile(id: UUID(), name: "C", items: [])
+        var list = [a, b, c]
+
+        #expect(!DockService.moveProfile(a.id, by: -1, in: &list))
+        #expect(DockService.moveProfile(a.id, by: 1, in: &list))
+        #expect(list.map(\.name) == ["B", "A", "C"])
+
+        #expect(DockService.moveProfile(c.id, by: -2, in: &list))
+        #expect(list.map(\.name) == ["C", "B", "A"])
+
+        #expect(!DockService.moveProfile(UUID(), by: 1, in: &list))
+    }
+
+    @Test func moveProfileToTargetReordersCorrectly() {
+        let a = DockProfile(id: UUID(), name: "A", items: [])
+        let b = DockProfile(id: UUID(), name: "B", items: [])
+        let c = DockProfile(id: UUID(), name: "C", items: [])
+        var list = [a, b, c]
+
+        #expect(DockService.moveProfile(a.id, to: c.id, in: &list))
+        #expect(list.map(\.name) == ["B", "C", "A"])
+
+        #expect(DockService.moveProfile(a.id, to: b.id, in: &list))
+        #expect(list.map(\.name) == ["A", "B", "C"])
+
+        #expect(!DockService.moveProfile(b.id, to: b.id, in: &list))
+    }
+
+    @Test func restoreProfileInsertsAtClampedIndexAndSkipsDuplicates() {
+        let a = DockProfile(id: UUID(), name: "A", items: [])
+        let b = DockProfile(id: UUID(), name: "B", items: [])
+        let c = DockProfile(id: UUID(), name: "C", items: [])
+        var list = [a, c]
+
+        #expect(DockService.restoreProfile(b, at: 1, into: &list))
+        #expect(list.map(\.name) == ["A", "B", "C"])
+
+        #expect(!DockService.restoreProfile(b, at: 0, into: &list))
+
+        let d = DockProfile(id: UUID(), name: "D", items: [])
+        #expect(DockService.restoreProfile(d, at: 99, into: &list))
+        #expect(list.map(\.name) == ["A", "B", "C", "D"])
+    }
 }

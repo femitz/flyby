@@ -154,6 +154,23 @@ final class AppVolumeService: ObservableObject {
         applyGain(for: appID)
     }
 
+    /// Replaces saved per-app volumes and mutes (e.g. from an imported backup) and reconciles taps.
+    func replacePersisted(volumes newVolumes: [String: Double], muted newMuted: Set<String>) {
+        var clean: [String: Double] = [:]
+        for (id, value) in newVolumes where value.isFinite {
+            let clamped = min(max(value, 0), Self.maxVolume)
+            if abs(clamped - 1.0) >= 0.01 {
+                clean[id] = clamped
+            }
+        }
+        volumes = clean
+        muted = newMuted
+        persist()
+        if timer != nil {
+            refresh()
+        }
+    }
+
     /// Effective gain: 0 when muted, otherwise the chosen volume (1.0 = untouched).
     nonisolated static func effectiveGain(for appID: String, volumes: [String: Double], muted: Set<String>) -> Float {
         muted.contains(appID) ? 0 : Float(volumes[appID] ?? 1.0)

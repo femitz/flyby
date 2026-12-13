@@ -103,6 +103,19 @@ enum L10n {
            "Replaces the macOS Dock while on. Turn it off or quit Flyby and it comes back as it was.")
     }
     static var dockAutoHide: String { tr("Ocultar automaticamente", "Auto-hide") }
+    static var dockPosition: String { tr("Posição", "Position") }
+    static func dockPositionName(_ position: DockPosition) -> String {
+        switch position {
+        case .bottom: return tr("Inferior", "Bottom")
+        case .left: return tr("Esquerda", "Left")
+        case .right: return tr("Direita", "Right")
+        }
+    }
+    static var dockIconSize: String { tr("Tamanho dos ícones", "Icon size") }
+    static var dockShowDownloads: String { tr("Mostrar Downloads", "Show Downloads") }
+    static var dockShowTrash: String { tr("Mostrar Lixeira", "Show Trash") }
+    static var dockDisplay: String { tr("Monitor", "Display") }
+    static var primaryDisplay: String { tr("Principal", "Primary") }
     static var dockOtherProfiles: String { tr("Apps abertos de outros perfis", "Open apps from other profiles") }
     static var dockHoverEffects: String { tr("Efeito ao passar o mouse", "Hover effect") }
     static func hoverEffectName(_ effect: DockHoverEffect) -> String {
@@ -134,6 +147,32 @@ enum L10n {
     static func iconAccessibility(_ style: String) -> String { tr("Ícone \(style)", "\(style) icon") }
     static var menuBarIcon: String { tr("Ícone na barra de menus", "Menu bar icon") }
     static var launchAtLogin: String { tr("Abrir ao iniciar sessão", "Open at login") }
+    static var exportSettings: String { tr("Exportar…", "Export…") }
+    static var importSettings: String { tr("Importar…", "Import…") }
+    static var exportPanelTitle: String { tr("Exportar configurações do Flyby", "Export Flyby settings") }
+    static var importPanelTitle: String { tr("Importar configurações do Flyby", "Import Flyby settings") }
+    static func backupStatus(_ status: FlybyBackupStatus) -> String {
+        switch status {
+        case .exported:
+            return tr("Configurações exportadas.", "Settings exported.")
+        case .imported:
+            return tr("Configurações importadas.", "Settings imported.")
+        case .failed(let error):
+            return backupError(error)
+        }
+    }
+    private static func backupError(_ error: FlybyBackupError) -> String {
+        switch error {
+        case .invalidFormat:
+            return tr("Arquivo de backup inválido.", "Invalid backup file.")
+        case .unsupportedVersion(let version):
+            return tr("Versão de backup não suportada (\(version)).", "Unsupported backup version (\(version)).")
+        case .emptyProfiles:
+            return tr("O backup não contém perfis do Dock.", "Backup contains no Dock profiles.")
+        case .ioFailed(let message):
+            return tr("Falha ao acessar o arquivo: \(message)", "File access failed: \(message)")
+        }
+    }
     static var language: String { tr("Idioma", "Language") }
     static var appUpdates: String { tr("Atualizações do app", "App updates") }
     static func version(_ value: String) -> String { tr("Versão \(value)", "Version \(value)") }
@@ -203,6 +242,12 @@ enum L10n {
     static var profileName: String { tr("Nome do perfil", "Profile name") }
     static var useProfile: String { tr("Usar", "Use") }
     static var deleteProfile: String { tr("Apagar perfil", "Delete profile") }
+    static var deleteAction: String { tr("Apagar", "Delete") }
+    static var deleteProfileConfirm: String { tr("Apagar este perfil?", "Delete this profile?") }
+    static var undo: String { tr("Desfazer", "Undo") }
+    static func profileDeleted(_ name: String) -> String { tr("\(name) apagado.", "\(name) deleted.") }
+    static var moveProfileUp: String { tr("Mover perfil para cima", "Move profile up") }
+    static var moveProfileDown: String { tr("Mover perfil para baixo", "Move profile down") }
     static func delete(_ name: String) -> String { tr("Apagar \(name)", "Delete \(name)") }
     static var addApps: String { tr("Adicionar apps", "Add apps") }
     static func addApps(to profile: String) -> String { tr("Adicionar apps a \(profile)", "Add apps to \(profile)") }

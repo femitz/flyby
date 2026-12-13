@@ -135,6 +135,7 @@ struct BrandSlider: View {
     var range: ClosedRange<Double> = 0...1
     var fill: Color = Brand.ignicao
     var accessibilityName: String = ""
+    var accessibilityValueText: String? = nil
 
     var body: some View {
         GeometryReader { geo in
@@ -163,7 +164,7 @@ struct BrandSlider: View {
         .frame(height: 20)
         .accessibilityElement()
         .accessibilityLabel(accessibilityName)
-        .accessibilityValue("\(Int(value * 100)) %")
+        .accessibilityValue(accessibilityValueText ?? "\(Int(value * 100)) %")
         .accessibilityAdjustableAction { direction in
             let step = (range.upperBound - range.lowerBound) / 20
             switch direction {
