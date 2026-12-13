@@ -72,7 +72,10 @@ final class DockService: ObservableObject {
     /// True while a profile swap slides; the dock clips its profile row only then, so hover
     /// effects can rise above the row the rest of the time.
     @Published private(set) var isSwitching = false
+    /// Briefly holds the newly active profile's name after a switch so the Dock can display a pill.
+    @Published private(set) var switchBannerName: String?
     private var switchGeneration = 0
+    private var bannerGeneration = 0
 
     /// Shown in every profile.
     private let fixedItems = [DockItem(bundleID: "com.apple.finder", path: "/System/Library/CoreServices/Finder.app")]
@@ -121,16 +124,27 @@ final class DockService: ObservableObject {
         let index = Self.profileIndex(from: activeProfileIndex, by: offset, count: profiles.count)
         lastSwitch = offset > 0 ? .forward : .backward
         switchGeneration += 1
+        bannerGeneration += 1
         let generation = switchGeneration
+        let currentBannerGen = bannerGeneration
+        let nextProfile = profiles[index]
         withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
             isSwitching = true
-            activeProfileID = profiles[index].id
+            activeProfileID = nextProfile.id
+            switchBannerName = nextProfile.name
             refresh()
         }
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 500_000_000)
             guard let self, self.switchGeneration == generation else { return }
             self.isSwitching = false
+        }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 1_100_000_000)
+            guard let self, self.bannerGeneration == currentBannerGen else { return }
+            withAnimation(.easeOut(duration: 0.2)) {
+                self.switchBannerName = nil
+            }
         }
         save()
     }
@@ -409,6 +423,27 @@ final class DockService: ObservableObject {
 
     func quit(_ entry: DockEntry) {
         NSRunningApplication.runningApplications(withBundleIdentifier: entry.id).forEach { $0.terminate() }
+    }
+
+    func forceQuit(_ entry: DockEntry) {
+        NSRunningApplication.runningApplications(withBundleIdentifier: entry.id).forEach { $0.forceTerminate() }
+    }
+
+    func isHidden(_ entry: DockEntry) -> Bool {
+        let apps = NSRunningApplication.runningApplications(withBundleIdentifier: entry.id)
+        return !apps.isEmpty && apps.allSatisfy(\.isHidden)
+    }
+
+    func toggleHidden(_ entry: DockEntry) {
+        let apps = NSRunningApplication.runningApplications(withBundleIdentifier: entry.id)
+        if isHidden(entry) {
+            apps.forEach {
+                $0.unhide()
+                $0.activate(options: .activateIgnoringOtherApps)
+            }
+        } else {
+            apps.forEach { $0.hide() }
+        }
     }
 
     /// Opens the app, or brings it forward if it is running. Like the native Dock, a running

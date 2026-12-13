@@ -9,12 +9,18 @@ import Testing
             #expect(L10n.disk == "Disco")
             #expect(L10n.diskFree("63,3 GB") == "63,3 GB livres")
             #expect(L10n.volume(of: "Música") == "Volume de Música")
+            #expect(L10n.switchProfile == "Trocar de perfil")
+            #expect(L10n.hideApp == "Ocultar")
+            #expect(L10n.forceQuit == "Forçar encerrar")
         }
         Language.$override.withValue(.en) {
             #expect(L10n.back == "Back")
             #expect(L10n.disk == "Disk")
             #expect(L10n.diskFree("63.3 GB") == "63.3 GB free")
             #expect(L10n.volume(of: "Music") == "Music volume")
+            #expect(L10n.switchProfile == "Switch profile")
+            #expect(L10n.hideApp == "Hide")
+            #expect(L10n.forceQuit == "Force Quit")
         }
     }
 

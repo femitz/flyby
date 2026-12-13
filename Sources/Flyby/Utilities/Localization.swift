@@ -264,6 +264,10 @@ enum L10n {
     static var running: String { tr("Aberto", "Running") }
     static func removeFrom(_ profile: String) -> String { tr("Remover de \(profile)", "Remove from \(profile)") }
     static func keepIn(_ profile: String) -> String { tr("Manter em \(profile)", "Keep in \(profile)") }
+    static var switchProfile: String { tr("Trocar de perfil", "Switch profile") }
+    static var hideApp: String { tr("Ocultar", "Hide") }
+    static var showApp: String { tr("Mostrar", "Show") }
+    static var forceQuit: String { tr("Forçar encerrar", "Force Quit") }
     static var trash: String { tr("Lixeira", "Trash") }
     static var emptyTrash: String { tr("Esvaziar Lixeira", "Empty Trash") }
     static var emptyTrashConfirm: String {
