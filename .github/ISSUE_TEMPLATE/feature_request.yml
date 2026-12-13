@@ -1,0 +1,34 @@
+name: Feature request
+description: Suggest an improvement or new capability for Flyby
+title: "feat: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Telemetry / Menu bar
+        - Volume mixer
+        - Flyby Dock
+        - Scroll direction
+        - Preferences / App
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+      description: Describe the workflow or frustration you are running into.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: How would you expect this to work while keeping Flyby fast and minimal?
+    validations:
+      required: true
