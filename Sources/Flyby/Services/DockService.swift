@@ -140,6 +140,36 @@ final class DockService: ObservableObject {
         ((current + offset) % count + count) % count
     }
 
+    /// Moves a profile up (-1) or down (+1) in `profiles`, returning true if its position changed.
+    @discardableResult
+    nonisolated static func moveProfile(_ id: UUID, by offset: Int, in profiles: inout [DockProfile]) -> Bool {
+        guard offset != 0,
+              let from = profiles.firstIndex(where: { $0.id == id }) else { return false }
+        let destination = min(max(from + offset, 0), profiles.count - 1)
+        guard destination != from else { return false }
+        let profile = profiles.remove(at: from)
+        profiles.insert(profile, at: destination)
+        return true
+    }
+
+    /// Moves a profile to the position of `targetID`, returning true if its position changed.
+    @discardableResult
+    nonisolated static func moveProfile(_ id: UUID, to targetID: UUID, in profiles: inout [DockProfile]) -> Bool {
+        guard let from = profiles.firstIndex(where: { $0.id == id }),
+              let to = profiles.firstIndex(where: { $0.id == targetID }),
+              from != to else { return false }
+        profiles.move(fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to)
+        return true
+    }
+
+    /// Re-inserts a previously removed profile at `index` (clamped), skipping duplicates.
+    @discardableResult
+    nonisolated static func restoreProfile(_ profile: DockProfile, at index: Int, into profiles: inout [DockProfile]) -> Bool {
+        guard !profiles.contains(where: { $0.id == profile.id }) else { return false }
+        profiles.insert(profile, at: min(max(index, 0), profiles.count))
+        return true
+    }
+
     // MARK: Editing
 
     func activateProfile(_ id: UUID) {
@@ -152,13 +182,40 @@ final class DockService: ObservableObject {
         commit()
     }
 
+    struct RemovedProfile {
+        let profile: DockProfile
+        let index: Int
+        let wasActive: Bool
+    }
+
     /// The last profile cannot be removed; removing the active one moves to its neighbor.
-    func removeProfile(_ id: UUID) {
-        guard profiles.count > 1, let index = profiles.firstIndex(where: { $0.id == id }) else { return }
-        profiles.remove(at: index)
-        if activeProfileID == id {
+    @discardableResult
+    func removeProfile(_ id: UUID) -> RemovedProfile? {
+        guard profiles.count > 1, let index = profiles.firstIndex(where: { $0.id == id }) else { return nil }
+        let wasActive = activeProfileID == id
+        let removed = profiles.remove(at: index)
+        if wasActive {
             activeProfileID = profiles[min(index, profiles.count - 1)].id
         }
+        commit()
+        return RemovedProfile(profile: removed, index: index, wasActive: wasActive)
+    }
+
+    func restoreProfile(_ removed: RemovedProfile) {
+        guard Self.restoreProfile(removed.profile, at: removed.index, into: &profiles) else { return }
+        if removed.wasActive {
+            activeProfileID = removed.profile.id
+        }
+        commit()
+    }
+
+    func moveProfile(_ id: UUID, by offset: Int) {
+        guard Self.moveProfile(id, by: offset, in: &profiles) else { return }
+        commit()
+    }
+
+    func moveProfile(_ id: UUID, to targetID: UUID) {
+        guard Self.moveProfile(id, to: targetID, in: &profiles) else { return }
         commit()
     }
 

@@ -203,6 +203,12 @@ enum L10n {
     static var profileName: String { tr("Nome do perfil", "Profile name") }
     static var useProfile: String { tr("Usar", "Use") }
     static var deleteProfile: String { tr("Apagar perfil", "Delete profile") }
+    static var deleteAction: String { tr("Apagar", "Delete") }
+    static var deleteProfileConfirm: String { tr("Apagar este perfil?", "Delete this profile?") }
+    static var undo: String { tr("Desfazer", "Undo") }
+    static func profileDeleted(_ name: String) -> String { tr("\(name) apagado.", "\(name) deleted.") }
+    static var moveProfileUp: String { tr("Mover perfil para cima", "Move profile up") }
+    static var moveProfileDown: String { tr("Mover perfil para baixo", "Move profile down") }
     static func delete(_ name: String) -> String { tr("Apagar \(name)", "Delete \(name)") }
     static var addApps: String { tr("Adicionar apps", "Add apps") }
     static func addApps(to profile: String) -> String { tr("Adicionar apps a \(profile)", "Add apps to \(profile)") }

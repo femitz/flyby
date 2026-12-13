@@ -12,6 +12,10 @@ struct DockProfilesView: View {
     @State private var dragging: DraggedApp?
     /// The profile whose app picker is open, if any.
     @State private var pickingFor: UUID?
+    /// Inline delete confirmation, so one stray click on the trash icon never deletes a profile.
+    @State private var confirmingDeleteID: UUID?
+    /// Most recently deleted profile, offered for one-click undo.
+    @State private var lastRemoved: DockService.RemovedProfile?
 
     var body: some View {
         if let id = pickingFor, let profile = dock.profiles.first(where: { $0.id == id }) {
@@ -50,7 +54,13 @@ struct DockProfilesView: View {
                 cards
             }
 
+            if let removed = lastRemoved {
+                undoBanner(for: removed)
+            }
+
             Button {
+                confirmingDeleteID = nil
+                lastRemoved = nil
                 dock.addProfile()
             } label: {
                 Label(L10n.newProfile, systemImage: "plus")
@@ -60,15 +70,63 @@ struct DockProfilesView: View {
         }
     }
 
+    private func undoBanner(for removed: DockService.RemovedProfile) -> some View {
+        HStack(spacing: 10) {
+            Text(L10n.profileDeleted(removed.profile.name))
+                .font(Brand.mono(11))
+                .foregroundStyle(Brand.textSoft)
+                .lineLimit(1)
+            Spacer(minLength: 6)
+            Button(L10n.undo) {
+                withAnimation(.easeOut(duration: 0.15)) {
+                    dock.restoreProfile(removed)
+                    lastRemoved = nil
+                }
+            }
+            .buttonStyle(.plain)
+            .font(Brand.sans(12, .semibold))
+            .foregroundStyle(Brand.ignicao)
+            .padding(.horizontal, 8)
+            .frame(minHeight: 26)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Brand.orbita, lineWidth: 1))
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Brand.vacuo))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Brand.orbita, lineWidth: 1))
+    }
+
     private var cards: some View {
         VStack(spacing: 10) {
-            ForEach(dock.profiles) { profile in
+            ForEach(Array(dock.profiles.enumerated()), id: \.element.id) { index, profile in
                 ProfileCard(
                     profile: profile,
                     isActive: profile.id == dock.activeProfileID,
                     canRemove: dock.profiles.count > 1,
+                    canMoveUp: index > 0,
+                    canMoveDown: index < dock.profiles.count - 1,
+                    confirmingDelete: confirmingDeleteID == profile.id,
                     dragging: $dragging,
-                    onAdd: { pickingFor = profile.id }
+                    onAdd: {
+                        confirmingDeleteID = nil
+                        pickingFor = profile.id
+                    },
+                    onMoveUp: {
+                        confirmingDeleteID = nil
+                        withAnimation(.easeOut(duration: 0.15)) { dock.moveProfile(profile.id, by: -1) }
+                    },
+                    onMoveDown: {
+                        confirmingDeleteID = nil
+                        withAnimation(.easeOut(duration: 0.15)) { dock.moveProfile(profile.id, by: 1) }
+                    },
+                    onRequestDelete: { confirmingDeleteID = profile.id },
+                    onCancelDelete: { confirmingDeleteID = nil },
+                    onConfirmDelete: {
+                        confirmingDeleteID = nil
+                        withAnimation(.easeOut(duration: 0.15)) {
+                            lastRemoved = dock.removeProfile(profile.id)
+                        }
+                    }
                 )
             }
         }
@@ -84,8 +142,16 @@ private struct ProfileCard: View {
     let profile: DockProfile
     let isActive: Bool
     let canRemove: Bool
+    let canMoveUp: Bool
+    let canMoveDown: Bool
+    let confirmingDelete: Bool
     @Binding var dragging: DraggedApp?
     let onAdd: () -> Void
+    let onMoveUp: () -> Void
+    let onMoveDown: () -> Void
+    let onRequestDelete: () -> Void
+    let onCancelDelete: () -> Void
+    let onConfirmDelete: () -> Void
 
     @ObservedObject private var dock = DockService.shared
 
@@ -93,7 +159,7 @@ private struct ProfileCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 // The active profile is where the dock is right now: the one accent mark.
                 Circle()
                     .fill(isActive ? Brand.ignicao : Brand.orbita)
@@ -118,12 +184,38 @@ private struct ProfileCard: View {
                         .background(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Brand.orbita, lineWidth: 1))
                 }
 
-                Button {
-                    dock.removeProfile(profile.id)
-                } label: {
+                if canRemove {
+                    HStack(spacing: 0) {
+                        Button(action: onMoveUp) {
+                            Image(systemName: "chevron.up")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(canMoveUp ? Brand.poeira : Brand.muted)
+                                .frame(width: 22, height: 26)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!canMoveUp)
+                        .help(L10n.moveProfileUp)
+                        .accessibilityLabel(L10n.moveProfileUp)
+
+                        Button(action: onMoveDown) {
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(canMoveDown ? Brand.poeira : Brand.muted)
+                                .frame(width: 22, height: 26)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!canMoveDown)
+                        .help(L10n.moveProfileDown)
+                        .accessibilityLabel(L10n.moveProfileDown)
+                    }
+                }
+
+                Button(action: onRequestDelete) {
                     Image(systemName: "trash")
                         .font(.system(size: 13))
-                        .foregroundStyle(canRemove ? Brand.poeira : Brand.muted)
+                        .foregroundStyle(canRemove ? (confirmingDelete ? Brand.ignicao : Brand.poeira) : Brand.muted)
                         .frame(width: 26, height: 26)
                         .contentShape(Rectangle())
                 }
@@ -131,6 +223,33 @@ private struct ProfileCard: View {
                 .disabled(!canRemove)
                 .help(L10n.deleteProfile)
                 .accessibilityLabel(L10n.delete(profile.name))
+            }
+
+            if confirmingDelete {
+                HStack(spacing: 8) {
+                    Text(L10n.deleteProfileConfirm)
+                        .font(Brand.mono(11))
+                        .foregroundStyle(Brand.textSoft)
+                    Spacer(minLength: 4)
+                    Button(L10n.cancel, action: onCancelDelete)
+                        .buttonStyle(.plain)
+                        .font(Brand.sans(12, .medium))
+                        .foregroundStyle(Brand.poeira)
+                        .padding(.horizontal, 8)
+                        .frame(minHeight: 26)
+                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Brand.orbita, lineWidth: 1))
+                    Button(L10n.deleteAction, action: onConfirmDelete)
+                        .buttonStyle(.plain)
+                        .font(Brand.sans(12, .semibold))
+                        .foregroundStyle(Brand.vacuo)
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: 26)
+                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Brand.ignicao))
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Brand.casco))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Brand.orbita, lineWidth: 1))
             }
 
             LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
