@@ -258,9 +258,11 @@ struct ProfileScrollGesture {
 ///
 /// With auto-hide on, it stays hidden until the pointer touches the bottom edge of any
 /// screen, appears on that screen (like the native Dock with several monitors), and hides
-/// again shortly after the pointer leaves it. The edge is polled: a global mouse monitor
-/// would need the Accessibility permission. The poll runs in the default run-loop mode only,
-/// so the dock never hides while one of its context menus is open.
+/// again shortly after the pointer leaves it. Edge detection uses mouse monitors while
+/// idle (zero polling when the pointer is still) and runs a short-lived timer only while
+/// the dock is visible or a mouse button is held (e.g. dragging a file from Finder). The
+/// timer runs in the default run-loop mode only, so the dock never hides while one of its
+/// context menus is open.
 @MainActor
 final class DockPanelController {
     private let panel: DockPanel
@@ -279,6 +281,7 @@ final class DockPanelController {
     private var dockScreen: NSScreen?
     private var pointerLastInside = Date()
     private var poll: Timer?
+    private var mouseMonitors: [Any] = []
 
     private let hideDelay: TimeInterval = 0.6
     private let slide: CGFloat = 12
@@ -346,7 +349,8 @@ final class DockPanelController {
     func show() {
         isShown = true
         if autoHide {
-            startPolling()
+            startAutoHideMonitoring()
+            checkEdgeReveal()
         } else {
             reveal(animated: false)
         }
@@ -361,6 +365,7 @@ final class DockPanelController {
     func hide() {
         downloads.close()
         isShown = false
+        stopAutoHideMonitoring()
         stopPolling()
         revealed = false
         panel.orderOut(nil)
@@ -370,9 +375,13 @@ final class DockPanelController {
         autoHide = enabled
         guard isShown else { return }
         if enabled {
-            pointerLastInside = Date()   // hides once the pointer is away from it
-            startPolling()
+            startAutoHideMonitoring()
+            if revealed {
+                pointerLastInside = Date()   // hides once the pointer is away from it
+                startPolling()
+            }
         } else {
+            stopAutoHideMonitoring()
             stopPolling()
             dockScreen = nil
             reveal(animated: !revealed)
@@ -381,11 +390,63 @@ final class DockPanelController {
 
     // MARK: Auto-hide
 
+    /// Listens for pointer motion without Accessibility permission (only keyboard events need it).
+    /// While idle, zero timers fire. During a mouse press (e.g. dragging a file from Finder),
+    /// a temporary timer covers CoreDrag sessions where global drag events may not be delivered.
+    private func startAutoHideMonitoring() {
+        guard mouseMonitors.isEmpty else { return }
+        let mask: NSEvent.EventTypeMask = [
+            .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged,
+            .leftMouseDown, .leftMouseUp,
+        ]
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] event in
+            let type = event.type
+            DispatchQueue.main.async { self?.handleMouseEvent(type) }
+        }) {
+            mouseMonitors.append(global)
+        }
+        if let local = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { [weak self] event in
+            self?.handleMouseEvent(event.type)
+            return event
+        }) {
+            mouseMonitors.append(local)
+        }
+    }
+
+    private func stopAutoHideMonitoring() {
+        mouseMonitors.forEach(NSEvent.removeMonitor)
+        mouseMonitors.removeAll()
+    }
+
+    private func handleMouseEvent(_ type: NSEvent.EventType) {
+        guard isShown, autoHide else { return }
+        switch type {
+        case .leftMouseDown:
+            if !revealed { startPolling() }
+        case .leftMouseUp:
+            if !revealed { stopPolling() }
+        default:
+            if !revealed { checkEdgeReveal() }
+        }
+    }
+
+    private func checkEdgeReveal() {
+        guard isShown, autoHide, !revealed else { return }
+        let mouse = NSEvent.mouseLocation
+        guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }),
+              mouse.y <= screen.frame.minY + 1 else { return }
+        dockScreen = screen
+        pointerLastInside = Date()
+        reveal(animated: true)
+        startPolling()
+    }
+
     private func startPolling() {
         guard poll == nil else { return }
         let timer = Timer(timeInterval: 1.0 / 15, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
+        timer.tolerance = 0.02
         RunLoop.main.add(timer, forMode: .default)
         poll = timer
     }
@@ -396,16 +457,15 @@ final class DockPanelController {
     }
 
     private func tick() {
-        let mouse = NSEvent.mouseLocation
         if !revealed {
-            guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }),
-                  mouse.y <= screen.frame.minY + 1 else { return }
-            dockScreen = screen
-            pointerLastInside = Date()
-            reveal(animated: true)
+            checkEdgeReveal()
+            if !revealed && NSEvent.pressedMouseButtons == 0 {
+                stopPolling()
+            }
             return
         }
 
+        let mouse = NSEvent.mouseLocation
         // The dock plus the strip under it, down to the screen edge the pointer came from.
         var zone = panel.frame.insetBy(dx: -10, dy: 0)
         let bottom = (dockScreen ?? panel.screen)?.frame.minY ?? zone.minY
@@ -445,6 +505,9 @@ final class DockPanelController {
 
     private func conceal() {
         revealed = false
+        if NSEvent.pressedMouseButtons == 0 {
+            stopPolling()
+        }
         let frame = panel.frame.offsetBy(dx: 0, dy: -slide)
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.15

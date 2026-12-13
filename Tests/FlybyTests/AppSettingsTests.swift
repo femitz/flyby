@@ -83,4 +83,45 @@ import Testing
         settings.dockHoverEffectsEnabled = false
         #expect(settings.activeDockHoverEffect == nil)
     }
+
+    @Test func refreshIntervalRejectsNonPositiveValues() {
+        defer { cleanUp() }
+        let settings = AppSettings(defaults: defaults)
+        settings.refreshInterval = 10
+        #expect(settings.refreshInterval == 10)
+        settings.refreshInterval = 0
+        #expect(settings.refreshInterval == 5.0)
+        settings.refreshInterval = -3
+        #expect(settings.refreshInterval == 5.0)
+    }
+
+    @Test func launchAtLoginReflectsSystemStatusAndHandlesFailures() {
+        defer { cleanUp() }
+        struct StubError: Error {}
+        var systemEnabled = false
+        var shouldThrow = false
+
+        let controller = LaunchAtLoginController(
+            isEnabled: { systemEnabled },
+            setEnabled: { enabled in
+                if shouldThrow { throw StubError() }
+                systemEnabled = enabled
+            }
+        )
+        let settings = AppSettings(defaults: defaults, launchAtLoginController: controller)
+        #expect(!settings.launchAtLogin)
+
+        settings.setLaunchAtLogin(true)
+        #expect(settings.launchAtLogin)
+
+        // External change in System Settings → Login Items is picked up on refresh.
+        systemEnabled = false
+        settings.refreshLaunchAtLogin()
+        #expect(!settings.launchAtLogin)
+
+        // If registration fails, the toggle stays synced with the real system state.
+        shouldThrow = true
+        settings.setLaunchAtLogin(true)
+        #expect(!settings.launchAtLogin)
+    }
 }

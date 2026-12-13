@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Testing
 @testable import Flyby
@@ -105,5 +106,15 @@ import Testing
             showMenuBarIcon: false, locale: Language.en.locale
         )
         #expect(withoutIcon == "Flyby")
+    }
+
+    @Test func cpuUsageFractionComputesDeltasAndHandlesZeroDelta() {
+        let prev = host_cpu_load_info(cpu_ticks: (100, 50, 250, 0))
+        let curr = host_cpu_load_info(cpu_ticks: (130, 70, 300, 0))
+        // active delta = 30 + 20 = 50, idle delta = 50, total = 100 -> 0.5
+        #expect(SystemMonitorService.cpuUsageFraction(previous: prev, current: curr) == 0.5)
+
+        // Identical snapshots yield 0 instead of NaN.
+        #expect(SystemMonitorService.cpuUsageFraction(previous: prev, current: prev) == 0)
     }
 }

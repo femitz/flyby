@@ -6,10 +6,9 @@ import Darwin
 import Foundation
 
 /// An application that currently has audio sessions open.
-struct AudioApp: Identifiable {
+struct AudioApp: Identifiable, Equatable {
     let id: String          // bundle identifier of the owning app
     let name: String
-    let icon: NSImage?
     let processObjectIDs: [AudioObjectID]
     let isPlaying: Bool
 }
@@ -20,15 +19,31 @@ enum AppVolumeError: Equatable {
     case controlFailed(app: String, detail: String)
 }
 
+/// Pure reconciliation result for `AppVolumeService.refresh()`: which apps stay visible
+/// and which taps must be torn down or created/rebuilt.
+struct AppVolumeReconciliation: Equatable {
+    struct TapTarget: Equatable {
+        let app: AudioApp
+        let gain: Float
+    }
+
+    let visibleApps: [AudioApp]
+    let tapsToRemove: [String]
+    let tapsToCreate: [TapTarget]
+}
+
 /// Per-app volume control built on Core Audio process taps (macOS 14.2+).
 ///
 /// For an app whose volume is not 100%, a private tap mutes the app's own output and
 /// feeds its audio to an aggregate device, whose IOProc plays it on the default output
 /// device scaled by the chosen gain. At 100% the tap is removed, so audio is untouched.
+@MainActor
 final class AppVolumeService: ObservableObject {
     static let shared = AppVolumeService()
 
-    static let maxVolume = 1.0
+    nonisolated static let maxVolume = 1.0
+    nonisolated private static let volumesKey = "appVolumes"
+    nonisolated private static let mutedKey = "appMuted"
 
     @Published private(set) var apps: [AudioApp] = []
     @Published private(set) var volumes: [String: Double] = [:]
@@ -40,12 +55,18 @@ final class AppVolumeService: ObservableObject {
         return false
     }
 
+    private let defaults: UserDefaults
     private var timer: Timer?
     private var cancellables = Set<AnyCancellable>()
     private var taps: [String: Any] = [:]   // AppTap (macOS 14.2+), type-erased
     private var outputListener: AudioObjectPropertyListenerBlock?
 
-    private init() {
+    private init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        let persisted = Self.loadPersisted(from: defaults)
+        self.volumes = persisted.volumes
+        self.muted = persisted.muted
+
         AppSettings.shared.$monitorAppVolume
             .receive(on: DispatchQueue.main)
             .sink { [weak self] enabled in
@@ -54,14 +75,48 @@ final class AppVolumeService: ObservableObject {
             .store(in: &cancellables)
     }
 
+    // MARK: - Persistence
+
+    nonisolated static func loadPersisted(from defaults: UserDefaults) -> (volumes: [String: Double], muted: Set<String>) {
+        let rawVolumes = defaults.dictionary(forKey: volumesKey) as? [String: Double] ?? [:]
+        var cleanVolumes: [String: Double] = [:]
+        for (id, value) in rawVolumes where value.isFinite {
+            let clamped = min(max(value, 0), maxVolume)
+            if abs(clamped - 1.0) >= 0.01 {
+                cleanVolumes[id] = clamped
+            }
+        }
+        let rawMuted = defaults.stringArray(forKey: mutedKey) ?? []
+        return (cleanVolumes, Set(rawMuted))
+    }
+
+    nonisolated static func savePersisted(volumes: [String: Double], muted: Set<String>, to defaults: UserDefaults) {
+        if volumes.isEmpty {
+            defaults.removeObject(forKey: volumesKey)
+        } else {
+            defaults.set(volumes, forKey: volumesKey)
+        }
+        if muted.isEmpty {
+            defaults.removeObject(forKey: mutedKey)
+        } else {
+            defaults.set(Array(muted).sorted(), forKey: mutedKey)
+        }
+    }
+
+    private func persist() {
+        Self.savePersisted(volumes: volumes, muted: muted, to: defaults)
+    }
+
     // MARK: - Lifecycle
 
     private func start() {
         guard isSupported, timer == nil else { return }
         refresh()
-        timer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
-            self?.refresh()
+        let timer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refresh() }
         }
+        timer.tolerance = 0.2
+        self.timer = timer
         listenForOutputDeviceChanges()
     }
 
@@ -69,8 +124,6 @@ final class AppVolumeService: ObservableObject {
         timer?.invalidate()
         timer = nil
         removeAllTaps()
-        volumes.removeAll()
-        muted.removeAll()
         apps = []
         error = nil
         stopListeningForOutputDeviceChanges()
@@ -90,18 +143,24 @@ final class AppVolumeService: ObservableObject {
         guard isSupported else { return }
         let clamped = min(max(value, 0), Self.maxVolume)
         volumes[appID] = abs(clamped - 1.0) < 0.01 ? nil : clamped
+        persist()
         applyGain(for: appID)
     }
 
     func setMuted(_ isMuted: Bool, for appID: String) {
         guard isSupported else { return }
         if isMuted { muted.insert(appID) } else { muted.remove(appID) }
+        persist()
         applyGain(for: appID)
     }
 
     /// Effective gain: 0 when muted, otherwise the chosen volume (1.0 = untouched).
+    nonisolated static func effectiveGain(for appID: String, volumes: [String: Double], muted: Set<String>) -> Float {
+        muted.contains(appID) ? 0 : Float(volumes[appID] ?? 1.0)
+    }
+
     private func effectiveGain(for appID: String) -> Float {
-        muted.contains(appID) ? 0 : Float(volume(for: appID))
+        Self.effectiveGain(for: appID, volumes: volumes, muted: muted)
     }
 
     private func applyGain(for appID: String) {
@@ -114,7 +173,7 @@ final class AppVolumeService: ObservableObject {
             taps[appID] = nil
         } else if let tap = taps[appID] as? AppTap {
             tap.gain = gain
-        } else if let app = apps.first(where: { $0.id == appID }) {
+        } else if let app = apps.first(where: { $0.id == appID }), !app.processObjectIDs.isEmpty {
             createTap(for: app, gain: gain)
         }
     }
@@ -129,6 +188,7 @@ final class AppVolumeService: ObservableObject {
         } catch {
             volumes[app.id] = nil
             muted.remove(app.id)
+            persist()
             self.error = .controlFailed(app: app.name, detail: error.localizedDescription)
         }
     }
@@ -143,31 +203,106 @@ final class AppVolumeService: ObservableObject {
     /// Rebuilds every active tap, e.g. after the default output device changed.
     private func rebuildTaps() {
         guard #available(macOS 14.2, *) else { return }
-        let active = taps.keys.compactMap { id in apps.first { $0.id == id }.map { ($0, effectiveGain(for: id)) } }
         removeAllTaps()
-        for (app, gain) in active { createTap(for: app, gain: gain) }
+        refresh()
     }
 
-    // MARK: - Discovery
+    // MARK: - Discovery & reconciliation
+
+    /// Decides which apps stay visible and which taps to tear down or create/rebuild.
+    ///
+    /// - Adjusted apps that went quiet stay visible while their app is still running, with
+    ///   stale taps torn down until they open an audio session again.
+    /// - Quit apps leave the list and lose their taps; their saved volume stays in `volumes`/`muted`
+    ///   so relaunching them restores the chosen level.
+    /// - Discovered apps with a saved adjustment automatically get a tap (or get rebuilt when
+    ///   helper processes like browser tabs appear or disappear).
+    nonisolated static func reconcile(
+        discovered: [AudioApp],
+        previousApps: [AudioApp],
+        runningBundleIDs: Set<String>,
+        activeTapProcessIDs: [String: [AudioObjectID]],
+        volumes: [String: Double],
+        muted: Set<String>
+    ) -> AppVolumeReconciliation {
+        let discoveredByID = Dictionary(uniqueKeysWithValues: discovered.map { ($0.id, $0) })
+
+        var merged = discovered
+        for app in previousApps where discoveredByID[app.id] == nil {
+            let isAdjusted = volumes[app.id] != nil || muted.contains(app.id)
+            guard isAdjusted, runningBundleIDs.contains(app.id) else { continue }
+            merged.append(AudioApp(id: app.id, name: app.name, processObjectIDs: [], isPlaying: false))
+        }
+        let visibleApps = merged.sorted {
+            ($0.isPlaying ? 0 : 1, $0.name.lowercased()) < ($1.isPlaying ? 0 : 1, $1.name.lowercased())
+        }
+
+        var tapsToRemove: [String] = []
+        var tapsToCreate: [AppVolumeReconciliation.TapTarget] = []
+
+        for (id, existingPIDs) in activeTapProcessIDs {
+            guard let live = discoveredByID[id], !live.processObjectIDs.isEmpty else {
+                tapsToRemove.append(id)
+                continue
+            }
+            let gain = effectiveGain(for: id, volumes: volumes, muted: muted)
+            if abs(gain - 1.0) < 0.01 || Set(existingPIDs) != Set(live.processObjectIDs) {
+                tapsToRemove.append(id)
+            }
+        }
+
+        let removedSet = Set(tapsToRemove)
+        for app in discovered where !app.processObjectIDs.isEmpty {
+            let gain = effectiveGain(for: app.id, volumes: volumes, muted: muted)
+            guard abs(gain - 1.0) >= 0.01 else { continue }
+            let hasValidTap = activeTapProcessIDs[app.id] != nil && !removedSet.contains(app.id)
+            if !hasValidTap {
+                tapsToCreate.append(.init(app: app, gain: gain))
+            }
+        }
+
+        return AppVolumeReconciliation(
+            visibleApps: visibleApps,
+            tapsToRemove: tapsToRemove.sorted(),
+            tapsToCreate: tapsToCreate
+        )
+    }
 
     private func refresh() {
         let discovered = Self.discoverApps()
-        var merged = discovered
+        let runningBundleIDs = Set(
+            NSWorkspace.shared.runningApplications
+                .filter { $0.activationPolicy == .regular }
+                .compactMap(\.bundleIdentifier)
+        )
 
-        // Keep adjusted apps visible (and their sliders reachable) even if they went quiet.
-        let discoveredIDs = Set(discovered.map(\.id))
-        merged += apps.filter { (volumes[$0.id] != nil || muted.contains($0.id)) && !discoveredIDs.contains($0.id) }
-        apps = merged.sorted { ($0.isPlaying ? 0 : 1, $0.name.lowercased()) < ($1.isPlaying ? 0 : 1, $1.name.lowercased()) }
-
-        // New helper processes (e.g. a new browser tab) must be added to the tap.
+        var activeTapProcessIDs: [String: [AudioObjectID]] = [:]
         if #available(macOS 14.2, *) {
-            for app in apps {
-                guard let tap = taps[app.id] as? AppTap,
-                      Set(tap.processObjectIDs) != Set(app.processObjectIDs) else { continue }
-                let gain = effectiveGain(for: app.id)
-                tap.stop()
-                taps[app.id] = nil
-                createTap(for: app, gain: gain)
+            for (id, raw) in taps {
+                if let tap = raw as? AppTap {
+                    activeTapProcessIDs[id] = tap.processObjectIDs
+                }
+            }
+        }
+
+        let plan = Self.reconcile(
+            discovered: discovered,
+            previousApps: apps,
+            runningBundleIDs: runningBundleIDs,
+            activeTapProcessIDs: activeTapProcessIDs,
+            volumes: volumes,
+            muted: muted
+        )
+
+        apps = plan.visibleApps
+
+        if #available(macOS 14.2, *) {
+            for id in plan.tapsToRemove {
+                (taps[id] as? AppTap)?.stop()
+                taps[id] = nil
+            }
+            for target in plan.tapsToCreate {
+                createTap(for: target.app, gain: target.gain)
             }
         }
     }
@@ -191,7 +326,6 @@ final class AppVolumeService: ObservableObject {
             AudioApp(
                 id: bundleID,
                 name: entry.app.localizedName ?? bundleID,
-                icon: entry.app.icon,
                 processObjectIDs: entry.objects,
                 isPlaying: entry.playing
             )
@@ -263,7 +397,7 @@ final class AppVolumeService: ObservableObject {
             mElement: kAudioObjectPropertyElementMain
         )
         let listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
-            self?.rebuildTaps()
+            MainActor.assumeIsolated { self?.rebuildTaps() }
         }
         outputListener = listener
         AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, DispatchQueue.main, listener)
