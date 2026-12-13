@@ -53,6 +53,13 @@ final class AppSettings: ObservableObject {
     @Published var monitorThermal: Bool {
         didSet { defaults.set(monitorThermal, forKey: Self.monitorThermalKey) }
     }
+    /// Off by default: opt-in telemetry for laptops and power users.
+    @Published var monitorBattery: Bool {
+        didSet { defaults.set(monitorBattery, forKey: Self.monitorBatteryKey) }
+    }
+    @Published var monitorNetwork: Bool {
+        didSet { defaults.set(monitorNetwork, forKey: Self.monitorNetworkKey) }
+    }
 
     @Published var monitorAppVolume: Bool {
         didSet { defaults.set(monitorAppVolume, forKey: Self.monitorAppVolumeKey) }
@@ -179,6 +186,8 @@ final class AppSettings: ObservableObject {
     private static let monitorRAMKey = "monitorRAM"
     private static let monitorDiskKey = "monitorDisk"
     private static let monitorThermalKey = "monitorThermal"
+    private static let monitorBatteryKey = "monitorBattery"
+    private static let monitorNetworkKey = "monitorNetwork"
 
     private static func storedBool(_ key: String, in defaults: UserDefaults) -> Bool {
         defaults.object(forKey: key) == nil ? true : defaults.bool(forKey: key)
@@ -200,6 +209,8 @@ final class AppSettings: ObservableObject {
         monitorRAM = Self.storedBool(Self.monitorRAMKey, in: defaults)
         monitorDisk = Self.storedBool(Self.monitorDiskKey, in: defaults)
         monitorThermal = Self.storedBool(Self.monitorThermalKey, in: defaults)
+        monitorBattery = defaults.bool(forKey: Self.monitorBatteryKey)
+        monitorNetwork = defaults.bool(forKey: Self.monitorNetworkKey)
         monitorAppVolume = Self.storedBool(Self.monitorAppVolumeKey, in: defaults)
         appVolumeBoostEnabled = defaults.bool(forKey: Self.appVolumeBoostEnabledKey)
         showMenuBarIcon = Self.storedBool(Self.showMenuBarIconKey, in: defaults)

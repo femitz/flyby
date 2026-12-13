@@ -73,6 +73,8 @@ struct PreferencesView: View {
                 toggle(L10n.memory, isOn: $settings.monitorRAM)
                 toggle(L10n.disk, isOn: $settings.monitorDisk)
                 toggle(L10n.thermal, isOn: $settings.monitorThermal)
+                toggle(L10n.battery, isOn: $settings.monitorBattery)
+                toggle(L10n.network, isOn: $settings.monitorNetwork)
                 toggle(L10n.perAppVolume, isOn: $settings.monitorAppVolume)
                 if settings.monitorAppVolume {
                     toggle(L10n.appVolumeBoost, isOn: $settings.appVolumeBoostEnabled)

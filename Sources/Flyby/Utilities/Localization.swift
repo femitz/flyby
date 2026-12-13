@@ -59,6 +59,17 @@ enum L10n {
     static var disk: String { tr("Disco", "Disk") }
     static func diskFree(_ amount: String) -> String { tr("\(amount) livres", "\(amount) free") }
     static var thermal: String { tr("Térmico", "Thermal") }
+    static var battery: String { tr("Bateria", "Battery") }
+    static var batteryShort: String { "Bat" }
+    static var batteryCharging: String { tr("Carregando", "Charging") }
+    static var batteryPlugged: String { tr("Na tomada", "Plugged in") }
+    static var batteryOnBattery: String { tr("Na bateria", "On battery") }
+    static var network: String { tr("Rede", "Network") }
+    static var topCPU: String { tr("Maior uso de CPU", "Top CPU") }
+    static var topMemory: String { tr("Maior uso de memória", "Top memory") }
+    static var activityMonitor: String { tr("Monitor de Atividade", "Activity Monitor") }
+    static var loadingProcesses: String { tr("Lendo processos…", "Reading processes…") }
+    static var noActiveProcesses: String { tr("Sem processos em destaque", "No notable processes") }
     static var system: String { tr("Sistema", "System") }
     static var mixer: String { "Mixer" }
     static var mainOutput: String { tr("Saída geral", "Main output") }

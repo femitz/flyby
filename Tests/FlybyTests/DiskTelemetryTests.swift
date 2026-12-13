@@ -125,4 +125,78 @@ import Testing
         let zero = RAMInfo(totalGB: 0, usedGB: 4, freeGB: 0)
         #expect(zero.usagePercent == 0)
     }
+
+    @Test func ramInfoMatchesActivityMonitorFormula() {
+        var stats = vm_statistics64()
+        // 16 KiB pages (Apple Silicon): 65_536 pages = 1 GiB.
+        let pageSize: UInt64 = 16_384
+        let oneGiB: UInt64 = 1_073_741_824
+        stats.internal_page_count = 65_536 * 5      // 5 GiB internal
+        stats.purgeable_count = 65_536 * 1          // 1 GiB purgeable -> 4 GiB App Memory
+        stats.wire_count = 65_536 * 2               // 2 GiB Wired
+        stats.compressor_page_count = 65_536 * 2    // 2 GiB Compressed
+        // Total Used = 4 + 2 + 2 = 8 GiB out of 16 GiB (50%).
+
+        let info = SystemMonitorService.ramInfo(from: stats, totalBytes: oneGiB * 16, pageSize: pageSize)
+        #expect(abs(info.totalGB - 16.0) < 0.001)
+        #expect(abs(info.usedGB - 8.0) < 0.001)
+        #expect(abs(info.freeGB - 8.0) < 0.001)
+        #expect(abs(info.usagePercent - 0.5) < 0.001)
+    }
+
+    @Test func batteryTimeFormattingAndMenuBarTitle() {
+        #expect(BatteryInfo.formatTimeRemaining(185) == "3h 05m")
+        #expect(BatteryInfo.formatTimeRemaining(42) == "42m")
+        #expect(BatteryInfo.formatTimeRemaining(-5) == "0m")
+
+        let bat = BatteryInfo(isPresent: true, chargePercent: 0.84, isCharging: true, isPluggedIn: true, timeRemainingMinutes: 30)
+        let net = NetworkInfo(bytesInPerSecond: 1_500_000, bytesOutPerSecond: 240_000)
+
+        Language.$override.withValue(.en) {
+            let title = SystemMonitorService.menuBarTitle(
+                monitorCPU: true, cpuUsage: 0.1,
+                monitorRAM: false, ramUsage: 0,
+                monitorDisk: false, diskFreeBytes: 0,
+                monitorThermal: false, thermalState: .nominal,
+                monitorBattery: true, battery: bat,
+                monitorNetwork: true, network: net,
+                showMenuBarIcon: true, locale: Language.en.locale
+            )
+            #expect(title == " CPU 10% · Bat 84%+ · ↓1.5M ↑240K")
+        }
+    }
+
+    @Test func networkRateAndFormatting() {
+        let rate = NetworkInfo.rate(previousIn: 1_000, previousOut: 500, currentIn: 2_001_000, currentOut: 500_500, elapsed: 2.0)
+        #expect(abs(rate.bytesInPerSecond - 1_000_000) < 0.01)
+        #expect(abs(rate.bytesOutPerSecond - 250_000) < 0.01)
+
+        // Counter wrap / reset yields zero instead of negative/overflow.
+        let wrapped = NetworkInfo.rate(previousIn: 5_000, previousOut: 5_000, currentIn: 100, currentOut: 200, elapsed: 1.0)
+        #expect(wrapped == .zero)
+
+        let en = Language.en.locale
+        #expect(NetworkInfo.formatRate(0, locale: en) == "0 KB/s")
+        #expect(NetworkInfo.formatRate(240_000, locale: en) == "240 KB/s")
+        #expect(NetworkInfo.formatRate(2_400_000, locale: en) == "2.4 MB/s")
+        #expect(NetworkInfo.formatRate(12_400_000, locale: en, compact: true) == "12M")
+        #expect(NetworkInfo.formatRate(1_200_000_000, locale: en) == "1.2 GB/s")
+    }
+
+    @Test func processMonitorGroupsAppHelpersAndSortsByMetric() {
+        let sample = """
+          101  12.5  524288 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+          102  25.0  1048576 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Helper.app/Contents/MacOS/Google Chrome Helper
+          200  40.0  262144 /usr/bin/swift-frontend
+          300   0.0  2097152 /Applications/Xcode.app/Contents/MacOS/Xcode
+        """
+
+        let topCPU = ProcessMonitor.topProcesses(fromPSOutput: sample, for: .cpu, limit: 2)
+        #expect(topCPU.map(\.name) == ["swift-frontend", "Google Chrome"])
+        #expect(abs(topCPU[1].cpuPercent - 37.5) < 0.01)
+
+        let topRAM = ProcessMonitor.topProcesses(fromPSOutput: sample, for: .memory, limit: 2)
+        #expect(topRAM.map(\.name) == ["Xcode", "Google Chrome"])
+        #expect(topRAM[1].memoryBytes == (524_288 + 1_048_576) * 1024)
+    }
 }
