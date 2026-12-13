@@ -33,6 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         observeSettings()
         applyAppIcon()
         service.start()
+        updateButtonTitle()
         _ = AppVolumeService.shared   // starts itself when "App volume" is enabled
         _ = ScrollReverserService.shared   // installs its event tap when a reverse option is on
         UpdateService.shared.startAutomaticChecks()
@@ -86,6 +87,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.applyAppIcon()
             }
             .store(in: &cancellables)
+
+        Publishers.Merge4(
+            settings.$monitorCPU.dropFirst().map { _ in () },
+            settings.$monitorRAM.dropFirst().map { _ in () },
+            settings.$monitorDisk.dropFirst().map { _ in () },
+            settings.$monitorThermal.dropFirst().map { _ in () }
+        )
+        .receive(on: DispatchQueue.main)
+        .sink { [weak self] _ in
+            self?.service.refreshNow()
+            self?.updateButtonTitle()
+        }
+        .store(in: &cancellables)
 
         // Also emits on subscribe, so a Mac whose language changed since last launch is covered.
         settings.$language
@@ -163,19 +177,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func updateButtonTitle() {
-        var parts: [String] = []
-        let labeled = [settings.monitorCPU, settings.monitorRAM].filter { $0 }.count > 1
-        if settings.monitorCPU {
-            parts.append("\(labeled ? "CPU " : "")\(Int(service.cpuUsage * 100))%")
-        }
-        if settings.monitorRAM {
-            parts.append("\(labeled ? "RAM " : "")\(Int(service.ramUsage * 100))%")
-        }
-        if settings.monitorThermal && service.thermalState != .nominal {
-            parts.append(service.thermalState.icon)   // only shown when the Mac is running warm
-        }
-
-        let title = parts.isEmpty ? (settings.showMenuBarIcon ? "" : "Flyby") : " " + parts.joined(separator: " · ")
+        let title = SystemMonitorService.menuBarTitle(
+            monitorCPU: settings.monitorCPU,
+            cpuUsage: service.cpuUsage,
+            monitorRAM: settings.monitorRAM,
+            ramUsage: service.ramUsage,
+            monitorDisk: settings.monitorDisk,
+            diskFreeBytes: service.diskFreeBytes,
+            monitorThermal: settings.monitorThermal,
+            thermalState: service.thermalState,
+            showMenuBarIcon: settings.showMenuBarIcon,
+            locale: settings.language.locale
+        )
         statusItem?.button?.attributedTitle = NSAttributedString(
             string: title,
             attributes: [.font: NSFont.monospacedSystemFont(ofSize: 12, weight: .medium)]

@@ -69,6 +69,7 @@ struct PreferencesView: View {
             section(L10n.monitors) {
                 toggle("CPU", isOn: $settings.monitorCPU)
                 toggle(L10n.memory, isOn: $settings.monitorRAM)
+                toggle(L10n.disk, isOn: $settings.monitorDisk)
                 toggle(L10n.thermal, isOn: $settings.monitorThermal)
                 toggle(L10n.perAppVolume, isOn: $settings.monitorAppVolume)
             }

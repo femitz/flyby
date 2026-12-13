@@ -12,6 +12,9 @@ final class AppSettings: ObservableObject {
     @Published var monitorRAM: Bool {
         didSet { defaults.set(monitorRAM, forKey: Self.monitorRAMKey) }
     }
+    @Published var monitorDisk: Bool {
+        didSet { defaults.set(monitorDisk, forKey: Self.monitorDiskKey) }
+    }
     @Published var monitorThermal: Bool {
         didSet { defaults.set(monitorThermal, forKey: Self.monitorThermalKey) }
     }
@@ -80,6 +83,7 @@ final class AppSettings: ObservableObject {
     private static let monitorAppVolumeKey = "monitorAppVolume"
     private static let monitorCPUKey = "monitorCPU"
     private static let monitorRAMKey = "monitorRAM"
+    private static let monitorDiskKey = "monitorDisk"
     private static let monitorThermalKey = "monitorThermal"
 
     private static func storedBool(_ key: String, in defaults: UserDefaults) -> Bool {
@@ -91,6 +95,7 @@ final class AppSettings: ObservableObject {
         self.defaults = defaults
         monitorCPU = Self.storedBool(Self.monitorCPUKey, in: defaults)
         monitorRAM = Self.storedBool(Self.monitorRAMKey, in: defaults)
+        monitorDisk = Self.storedBool(Self.monitorDiskKey, in: defaults)
         monitorThermal = Self.storedBool(Self.monitorThermalKey, in: defaults)
         monitorAppVolume = Self.storedBool(Self.monitorAppVolumeKey, in: defaults)
         showMenuBarIcon = Self.storedBool(Self.showMenuBarIconKey, in: defaults)

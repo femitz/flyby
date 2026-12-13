@@ -10,6 +10,9 @@ final class SystemMonitorService: ObservableObject {
     @Published var ramUsage: Double = 0
     @Published var ramUsedGB: Double = 0
     @Published var ramTotalGB: Double = 0
+    @Published var diskUsage: Double = 0
+    @Published var diskFreeBytes: Int64 = 0
+    @Published var diskTotalBytes: Int64 = 0
     @Published var gpuUsage: Double = 0
     @Published var thermalState: SystemThermalState = .nominal
     
@@ -61,27 +64,30 @@ final class SystemMonitorService: ObservableObject {
         isRefreshing = true
         
         Task { @MainActor in
-            let (cpu, ram, thermal) = await self.gatherMetricsAsync()
-            self.apply(cpu: cpu, ram: ram, thermal: thermal)
+            let (cpu, ram, disk, thermal) = await self.gatherMetricsAsync()
+            self.apply(cpu: cpu, ram: ram, disk: disk, thermal: thermal)
             self.isRefreshing = false
         }
     }
 
     /// Atualiza imediatamente (usado ao ligar/desligar um monitor).
     func refreshNow() {
-        let (cpu, ram, thermal) = gatherMetricsSync()
-        apply(cpu: cpu, ram: ram, thermal: thermal)
+        let (cpu, ram, disk, thermal) = gatherMetricsSync()
+        apply(cpu: cpu, ram: ram, disk: disk, thermal: thermal)
     }
 
-    private func apply(cpu: Double, ram: RAMInfo, thermal: SystemThermalState) {
+    private func apply(cpu: Double, ram: RAMInfo, disk: DiskInfo, thermal: SystemThermalState) {
         cpuUsage = cpu
         ramUsage = ram.usagePercent
         ramUsedGB = ram.usedGB
         ramTotalGB = ram.totalGB
+        diskUsage = disk.usagePercent
+        diskFreeBytes = disk.freeBytes
+        diskTotalBytes = disk.totalBytes
         thermalState = thermal
     }
 
-    private func gatherMetricsSync() -> (Double, RAMInfo, SystemThermalState) {
+    private func gatherMetricsSync() -> (Double, RAMInfo, DiskInfo, SystemThermalState) {
         let settings = AppSettings.shared
 
         let cpu: Double
@@ -93,11 +99,12 @@ final class SystemMonitorService: ObservableObject {
         }
 
         let ram = settings.monitorRAM ? getRAMMetrics() : RAMInfo(totalGB: 0, usedGB: 0, freeGB: 0)
+        let disk = settings.monitorDisk ? getDiskMetrics() : DiskInfo(totalBytes: 0, freeBytes: 0)
         let thermal = settings.monitorThermal ? getThermalState() : .nominal
-        return (cpu, ram, thermal)
+        return (cpu, ram, disk, thermal)
     }
 
-    private func gatherMetricsAsync() async -> (Double, RAMInfo, SystemThermalState) {
+    private func gatherMetricsAsync() async -> (Double, RAMInfo, DiskInfo, SystemThermalState) {
         gatherMetricsSync()
     }
 
@@ -182,6 +189,26 @@ final class SystemMonitorService: ObservableObject {
         return result == KERN_SUCCESS && pageSize > 0 ? pageSize : vm_kernel_page_size
     }
 
+    private func getDiskMetrics() -> DiskInfo {
+        let url = URL(fileURLWithPath: "/")
+        guard let values = try? url.resourceValues(forKeys: [
+            .volumeTotalCapacityKey,
+            .volumeAvailableCapacityForImportantUsageKey,
+            .volumeAvailableCapacityKey
+        ]), let total = values.volumeTotalCapacity, total > 0 else {
+            return DiskInfo(totalBytes: 0, freeBytes: 0)
+        }
+
+        // Matches Finder and macOS Storage (includes purgeable APFS space); falls back to strict free capacity.
+        let available = values.volumeAvailableCapacityForImportantUsage
+            ?? values.volumeAvailableCapacity.map(Int64.init)
+            ?? 0
+        let totalBytes = Int64(total)
+        let freeBytes = min(max(0, available), totalBytes)
+
+        return DiskInfo(totalBytes: totalBytes, freeBytes: freeBytes)
+    }
+
     private func getThermalState() -> SystemThermalState {
         switch ProcessInfo.processInfo.thermalState {
         case .nominal:
@@ -209,6 +236,39 @@ final class SystemMonitorService: ObservableObject {
         let defaults = UserDefaults.standard
         defaults.set(refreshInterval, forKey: "refreshInterval")
     }
+
+    /// Builds the menu bar title for the enabled monitors. Drops metric labels when only one primary
+    /// monitor is active, and appends the thermal icon only when the Mac is running warm.
+    nonisolated static func menuBarTitle(
+        monitorCPU: Bool,
+        cpuUsage: Double,
+        monitorRAM: Bool,
+        ramUsage: Double,
+        monitorDisk: Bool,
+        diskFreeBytes: Int64,
+        monitorThermal: Bool,
+        thermalState: SystemThermalState,
+        showMenuBarIcon: Bool,
+        locale: Locale
+    ) -> String {
+        var parts: [String] = []
+        let labeled = [monitorCPU, monitorRAM, monitorDisk].filter { $0 }.count > 1
+        if monitorCPU {
+            parts.append("\(labeled ? "CPU " : "")\(Int(cpuUsage * 100))%")
+        }
+        if monitorRAM {
+            parts.append("\(labeled ? "RAM " : "")\(Int(ramUsage * 100))%")
+        }
+        if monitorDisk {
+            let free = DiskInfo.formatStorage(diskFreeBytes, locale: locale, compact: true)
+            parts.append("\(labeled ? "\(L10n.disk) " : "")\(free)")
+        }
+        if monitorThermal && thermalState != .nominal {
+            parts.append(thermalState.icon)   // only shown when the Mac is running warm
+        }
+
+        return parts.isEmpty ? (showMenuBarIcon ? "" : "Flyby") : " " + parts.joined(separator: " · ")
+    }
 }
 
 struct RAMInfo {
@@ -219,6 +279,54 @@ struct RAMInfo {
     var usagePercent: Double {
         guard totalGB > 0 else { return 0 }
         return usedGB / totalGB
+    }
+}
+
+struct DiskInfo: Equatable {
+    var totalBytes: Int64
+    var freeBytes: Int64
+
+    var usedBytes: Int64 {
+        guard totalBytes > 0 else { return 0 }
+        let clampedFree = min(max(0, freeBytes), totalBytes)
+        return totalBytes - clampedFree
+    }
+
+    var usagePercent: Double {
+        guard totalBytes > 0 else { return 0 }
+        return Double(usedBytes) / Double(totalBytes)
+    }
+
+    /// Formats a byte count using macOS decimal storage units (1 GB = 10⁹ bytes, 1 TB = 10¹² bytes),
+    /// matching Finder and System Settings → Storage.
+    static func formatStorage(_ bytes: Int64, locale: Locale, compact: Bool = false) -> String {
+        let clamped = max(0, bytes)
+        let megabyte: Double = 1_000_000
+        let gigabyte: Double = 1_000_000_000
+        let terabyte: Double = 1_000_000_000_000
+
+        if Double(clamped) >= 999.5 * gigabyte {
+            let value = Double(clamped) / terabyte
+            let decimals = value >= 99.95 ? 0 : 1
+            let formatted = value.formatted(.number.precision(.fractionLength(decimals)).locale(locale))
+            return "\(formatted) TB"
+        }
+
+        if Double(clamped) >= 999.5 * megabyte {
+            let value = Double(clamped) / gigabyte
+            let decimals: Int
+            if compact {
+                decimals = value >= 9.95 ? 0 : 1
+            } else {
+                decimals = value >= 99.95 ? 0 : 1
+            }
+            let formatted = value.formatted(.number.precision(.fractionLength(decimals)).locale(locale))
+            return "\(formatted) GB"
+        }
+
+        let value = Double(clamped) / megabyte
+        let formatted = value.formatted(.number.precision(.fractionLength(0)).locale(locale))
+        return "\(formatted) MB"
     }
 }
 

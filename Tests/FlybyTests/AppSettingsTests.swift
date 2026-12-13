@@ -22,6 +22,7 @@ import Testing
         // Monitors are on until the user turns them off.
         #expect(settings.monitorCPU)
         #expect(settings.monitorRAM)
+        #expect(settings.monitorDisk)
         #expect(settings.monitorThermal)
         #expect(settings.monitorAppVolume)
         #expect(settings.showMenuBarIcon)
@@ -44,6 +45,7 @@ import Testing
         defer { cleanUp() }
         let settings = AppSettings(defaults: defaults)
         settings.monitorCPU = false
+        settings.monitorDisk = false
         settings.customDockEnabled = true
         settings.dockHoverEffect = .spin
         settings.language = .en
@@ -51,6 +53,7 @@ import Testing
 
         let relaunched = AppSettings(defaults: defaults)
         #expect(!relaunched.monitorCPU)
+        #expect(!relaunched.monitorDisk)
         #expect(relaunched.customDockEnabled)
         #expect(relaunched.dockHoverEffect == .spin)
         #expect(relaunched.language == .en)
