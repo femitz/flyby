@@ -59,6 +59,7 @@ final class AppVolumeService: ObservableObject {
     private var timer: Timer?
     private var cancellables = Set<AnyCancellable>()
     private var taps: [String: Any] = [:]   // AppTap (macOS 14.2+), type-erased
+    private var failedTapAppIDs: Set<String> = []
     private var outputListener: AudioObjectPropertyListenerBlock?
 
     private init(defaults: UserDefaults = .standard) {
@@ -124,6 +125,7 @@ final class AppVolumeService: ObservableObject {
         timer?.invalidate()
         timer = nil
         removeAllTaps()
+        failedTapAppIDs.removeAll()
         apps = []
         error = nil
         stopListeningForOutputDeviceChanges()
@@ -143,6 +145,7 @@ final class AppVolumeService: ObservableObject {
         guard isSupported else { return }
         let clamped = min(max(value, 0), Self.maxVolume)
         volumes[appID] = abs(clamped - 1.0) < 0.01 ? nil : clamped
+        failedTapAppIDs.remove(appID)
         persist()
         applyGain(for: appID)
     }
@@ -150,6 +153,7 @@ final class AppVolumeService: ObservableObject {
     func setMuted(_ isMuted: Bool, for appID: String) {
         guard isSupported else { return }
         if isMuted { muted.insert(appID) } else { muted.remove(appID) }
+        failedTapAppIDs.remove(appID)
         persist()
         applyGain(for: appID)
     }
@@ -165,15 +169,24 @@ final class AppVolumeService: ObservableObject {
         }
         volumes = clean
         muted = newMuted
+        failedTapAppIDs.removeAll()
         persist()
         if timer != nil {
             refresh()
         }
     }
 
-    /// Effective gain: 0 when muted, otherwise the chosen volume (1.0 = untouched).
+    /// Converts a UI slider level (0...1) to a perceptual amplitude multiplier using a
+    /// quadratic curve, so 50% sounds roughly half as loud instead of nearly full volume.
+    nonisolated static func perceptualGain(for volume: Double) -> Float {
+        let clamped = min(max(volume, 0), maxVolume)
+        return Float(clamped * clamped)
+    }
+
+    /// Effective amplitude gain: 0 when muted, otherwise the perceptual gain for the chosen volume (1.0 = untouched).
     nonisolated static func effectiveGain(for appID: String, volumes: [String: Double], muted: Set<String>) -> Float {
-        muted.contains(appID) ? 0 : Float(volumes[appID] ?? 1.0)
+        if muted.contains(appID) { return 0 }
+        return perceptualGain(for: volumes[appID] ?? 1.0)
     }
 
     private func effectiveGain(for appID: String) -> Float {
@@ -201,11 +214,13 @@ final class AppVolumeService: ObservableObject {
     private func createTap(for app: AudioApp, gain: Float) {
         do {
             taps[app.id] = try AppTap(processObjectIDs: app.processObjectIDs, gain: gain)
+            failedTapAppIDs.remove(app.id)
             error = nil
         } catch {
-            volumes[app.id] = nil
-            muted.remove(app.id)
-            persist()
+            // Preserve the user's saved volume/mute across transient failures (e.g. output
+            // device switching or missing permission), while pausing retries until the user
+            // adjusts the app again or the output device changes.
+            failedTapAppIDs.insert(app.id)
             self.error = .controlFailed(app: app.name, detail: error.localizedDescription)
         }
     }
@@ -220,6 +235,7 @@ final class AppVolumeService: ObservableObject {
     /// Rebuilds every active tap, e.g. after the default output device changed.
     private func rebuildTaps() {
         guard #available(macOS 14.2, *) else { return }
+        failedTapAppIDs.removeAll()
         removeAllTaps()
         refresh()
     }
@@ -240,7 +256,8 @@ final class AppVolumeService: ObservableObject {
         runningBundleIDs: Set<String>,
         activeTapProcessIDs: [String: [AudioObjectID]],
         volumes: [String: Double],
-        muted: Set<String>
+        muted: Set<String>,
+        failedTapAppIDs: Set<String> = []
     ) -> AppVolumeReconciliation {
         let discoveredByID = Dictionary(uniqueKeysWithValues: discovered.map { ($0.id, $0) })
 
@@ -270,6 +287,7 @@ final class AppVolumeService: ObservableObject {
 
         let removedSet = Set(tapsToRemove)
         for app in discovered where !app.processObjectIDs.isEmpty {
+            guard !failedTapAppIDs.contains(app.id) else { continue }
             let gain = effectiveGain(for: app.id, volumes: volumes, muted: muted)
             guard abs(gain - 1.0) >= 0.01 else { continue }
             let hasValidTap = activeTapProcessIDs[app.id] != nil && !removedSet.contains(app.id)
@@ -308,7 +326,8 @@ final class AppVolumeService: ObservableObject {
             runningBundleIDs: runningBundleIDs,
             activeTapProcessIDs: activeTapProcessIDs,
             volumes: volumes,
-            muted: muted
+            muted: muted,
+            failedTapAppIDs: failedTapAppIDs
         )
 
         apps = plan.visibleApps

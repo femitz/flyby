@@ -30,6 +30,18 @@ mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}"
 cp "${PRODUCT_PATH}" "${MACOS_DIR}/${APP_NAME}"
 cp "${INFO_PLIST_SOURCE}" "${INFO_PLIST_DEST}"
 
+# Local builds leave Resources/App/Info.plist at 1.0.0; stamp the latest git tag into the
+# packaged bundle so the in-app updater does not report a local build as outdated.
+CURRENT_VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "${INFO_PLIST_DEST}")
+if [[ "${CURRENT_VERSION}" == "1.0.0" ]] && command -v git >/dev/null 2>&1; then
+  GIT_TAG=$(git -C "${ROOT_DIR}" describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
+  if [[ -n "${GIT_TAG}" ]]; then
+    STAMPED_VERSION="${GIT_TAG#v}"
+    /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${STAMPED_VERSION}" "${INFO_PLIST_DEST}"
+    echo "Stamped local bundle version ${STAMPED_VERSION} (from ${GIT_TAG})."
+  fi
+fi
+
 if [[ -f "${ICON_SOURCE}" ]]; then
   cp "${ICON_SOURCE}" "${RESOURCES_DIR}/${APP_NAME}.icns"
 fi

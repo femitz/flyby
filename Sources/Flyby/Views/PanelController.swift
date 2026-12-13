@@ -43,6 +43,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         panel.level = .popUpMenu
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.isReleasedWhenClosed = false
+        panel.hidesOnDeactivate = false
         panel.appearance = NSAppearance(named: .darkAqua)
         panel.delegate = self
 
@@ -86,6 +87,9 @@ final class PanelController: NSObject, NSWindowDelegate {
         OutputVolumeService.shared.startPolling()
         clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self, weak button] _ in
             DispatchQueue.main.async {
+                // Keep the panel open while an export/import modal dialog is active so the
+                // status banner stays visible once the dialog closes.
+                if NSApp.modalWindow != nil { return }
                 // A click on the status item itself is handled by toggle(); closing here too
                 // would make the button's action reopen the panel right after.
                 if let button, let window = button.window,

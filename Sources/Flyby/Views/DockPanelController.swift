@@ -519,11 +519,30 @@ final class DockPanelController {
         }
     }
 
+    /// True when `point` touches the dock's edge on `screenFrame` and that spot does not
+    /// border another monitor (preventing accidental reveals when crossing between displays).
+    nonisolated static func isPointerAtOuterEdge(
+        _ point: NSPoint,
+        screenFrame: NSRect,
+        otherScreenFrames: [NSRect],
+        position: DockPosition
+    ) -> Bool {
+        guard isPointerAtEdge(point, screenFrame: screenFrame, position: position) else { return false }
+        let probe: NSPoint = switch position {
+        case .bottom: NSPoint(x: point.x, y: screenFrame.minY - 2)
+        case .left: NSPoint(x: screenFrame.minX - 2, y: point.y)
+        case .right: NSPoint(x: screenFrame.maxX + 2, y: point.y)
+        }
+        return !otherScreenFrames.contains { NSMouseInRect(probe, $0, false) }
+    }
+
     private func checkEdgeReveal() {
         guard isShown, autoHide, !revealed else { return }
         let mouse = NSEvent.mouseLocation
-        guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }),
-              Self.isPointerAtEdge(mouse, screenFrame: screen.frame, position: position) else { return }
+        let screens = NSScreen.screens
+        guard let screen = screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) else { return }
+        let otherFrames = screens.filter { $0 !== screen }.map(\.frame)
+        guard Self.isPointerAtOuterEdge(mouse, screenFrame: screen.frame, otherScreenFrames: otherFrames, position: position) else { return }
         dockScreen = screen
         pointerLastInside = Date()
         reveal(animated: true)

@@ -56,13 +56,37 @@ import Testing
             previousApps: [],
             runningBundleIDs: ["com.spotify.client"],
             activeTapProcessIDs: [:],
-            volumes: ["com.spotify.client": 0.35],
+            volumes: ["com.spotify.client": 0.5],
             muted: []
         )
 
         #expect(plan.visibleApps == [spotify])
         #expect(plan.tapsToRemove.isEmpty)
-        #expect(plan.tapsToCreate == [.init(app: spotify, gain: 0.35)])
+        #expect(plan.tapsToCreate == [.init(app: spotify, gain: 0.25)])
+    }
+
+    @Test func perceptualGainUsesQuadraticCurve() {
+        #expect(AppVolumeService.perceptualGain(for: 0) == 0)
+        #expect(abs(AppVolumeService.perceptualGain(for: 0.5) - 0.25) < 0.0001)
+        #expect(AppVolumeService.perceptualGain(for: 1.0) == 1.0)
+        #expect(AppVolumeService.perceptualGain(for: -0.5) == 0)
+    }
+
+    @Test func failedAppsSkipRetryingWhileKeepingVisibility() {
+        let spotify = app("com.spotify.client", name: "Spotify", pids: [99], playing: true)
+        let plan = AppVolumeService.reconcile(
+            discovered: [spotify],
+            previousApps: [],
+            runningBundleIDs: ["com.spotify.client"],
+            activeTapProcessIDs: [:],
+            volumes: ["com.spotify.client": 0.5],
+            muted: [],
+            failedTapAppIDs: ["com.spotify.client"]
+        )
+
+        #expect(plan.visibleApps == [spotify])
+        #expect(plan.tapsToRemove.isEmpty)
+        #expect(plan.tapsToCreate.isEmpty)
     }
 
     @Test func tapIsRebuiltWhenHelperProcessesChange() {
