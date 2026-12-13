@@ -56,6 +56,8 @@ enum L10n {
     static var missionTime: String { tr("Tempo de missão", "Mission time") }
     static var cores: String { tr("núcleos", "cores") }
     static var memory: String { tr("Memória", "Memory") }
+    static var disk: String { tr("Disco", "Disk") }
+    static func diskFree(_ amount: String) -> String { tr("\(amount) livres", "\(amount) free") }
     static var thermal: String { tr("Térmico", "Thermal") }
     static var system: String { tr("Sistema", "System") }
     static var mixer: String { "Mixer" }

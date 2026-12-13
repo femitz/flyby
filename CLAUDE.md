@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Flyby is a macOS menu bar app (Swift Package, no Xcode project, Apple Silicon, macOS 13+) showing CPU, RAM, thermal state and a per-app volume mixer. The UI is available in Brazilian Portuguese and English (switchable in Preferences); code and docs are in English.
+Flyby is a macOS menu bar app (Swift Package, no Xcode project, Apple Silicon, macOS 13+) showing CPU, RAM, disk, thermal state and a per-app volume mixer. The UI is available in Brazilian Portuguese and English (switchable in Preferences); code and docs are in English.
 
 ## Commands
 
@@ -19,7 +19,7 @@ Flyby is a macOS menu bar app (Swift Package, no Xcode project, Apple Silicon, m
 - **App shell** (`App/SystemMonitorApp.swift`): SwiftUI `@main` with an empty `Settings` scene; everything real happens in `AppDelegate` (`LSUIElement`, so no Dock icon). It owns the `NSStatusItem`, updates its title every 2 s, and re-applies title/icon whenever `AppSettings` publishes a change.
 - **Panel** (`Views/PanelController.swift`, `PanelView.swift`): the UI is a borderless `NSPanel` hosting SwiftUI, not an `NSPopover`, so the view draws its own surface. Preferences replace the panel content (`PanelState.showingPreferences`) rather than opening a window. The panel closes through a global mouse-down monitor; clicks on the status item itself must be ignored by that monitor, otherwise `toggle()` reopens the panel.
 - **Services** are `ObservableObject` singletons (`.shared`) observed directly by views:
-  - `SystemMonitorService`: timer-driven CPU (Mach), RAM (`vm_statistics64`), thermal state.
+  - `SystemMonitorService`: timer-driven CPU (Mach), RAM (`vm_statistics64`), disk capacity (`URLResourceValues`), thermal state.
   - `AppVolumeService`: per-app volume using Core Audio **process taps** (macOS 14.2+, guarded by `#available`, taps are type-erased in a dictionary). Tapped apps are muted at the source and replayed through an aggregate device at the chosen gain; at 100% the tap is removed. Needs `NSAudioCaptureUsageDescription` in `Info.plist`.
   - `OutputVolumeService`: master volume/mute of the default output, polled only while the panel is visible.
   - `UpdateService`: checks GitHub Releases (`femitz/flyby`) at launch and every 5 h (10-minute timer compared against a stored timestamp), installs only on user click: downloads `Flyby-macos-arm64.zip`, verifies `SHA256SUMS` and `codesign`, then a detached bash helper waits for the app to exit, swaps the bundle (restoring the old one on failure) and relaunches. Release asset names are part of this contract.

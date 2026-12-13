@@ -6,10 +6,14 @@ import Testing
     @Test func stringsFollowTheLanguage() {
         Language.$override.withValue(.ptBR) {
             #expect(L10n.back == "Voltar")
+            #expect(L10n.disk == "Disco")
+            #expect(L10n.diskFree("63,3 GB") == "63,3 GB livres")
             #expect(L10n.volume(of: "Música") == "Volume de Música")
         }
         Language.$override.withValue(.en) {
             #expect(L10n.back == "Back")
+            #expect(L10n.disk == "Disk")
+            #expect(L10n.diskFree("63.3 GB") == "63.3 GB free")
             #expect(L10n.volume(of: "Music") == "Music volume")
         }
     }

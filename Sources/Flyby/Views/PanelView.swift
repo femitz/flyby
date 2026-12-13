@@ -62,16 +62,7 @@ struct PanelView: View {
             if !metrics.isEmpty {
                 VStack(alignment: .leading, spacing: 14) {
                     BrandLabel(L10n.telemetry)
-                    HStack(alignment: .top, spacing: 8) {
-                        ForEach(metrics) { metric in
-                            TelemetryRing(
-                                fraction: metric.fraction,
-                                value: metric.value,
-                                label: metric.label,
-                                detail: metric.detail
-                            )
-                        }
-                    }
+                    telemetryRings
                 }
                 BrandDivider()
             }
@@ -160,6 +151,16 @@ struct PanelView: View {
             ))
         }
 
+        if settings.monitorDisk {
+            let free = DiskInfo.formatStorage(service.diskFreeBytes, locale: settings.language.locale)
+            result.append(Metric(
+                id: "disk", label: L10n.disk,
+                value: "\(Int(service.diskUsage * 100))%",
+                detail: L10n.diskFree(free),
+                fraction: service.diskUsage
+            ))
+        }
+
         if settings.monitorThermal {
             result.append(Metric(
                 id: "thermal", label: L10n.thermal,
@@ -170,6 +171,33 @@ struct PanelView: View {
         }
 
         return result
+    }
+
+    @ViewBuilder
+    private var telemetryRings: some View {
+        if metrics.count > 3 {
+            VStack(spacing: 16) {
+                HStack(alignment: .top, spacing: 8) {
+                    ForEach(metrics.prefix(2)) { ring(for: $0) }
+                }
+                HStack(alignment: .top, spacing: 8) {
+                    ForEach(metrics.dropFirst(2)) { ring(for: $0) }
+                }
+            }
+        } else {
+            HStack(alignment: .top, spacing: 8) {
+                ForEach(metrics) { ring(for: $0) }
+            }
+        }
+    }
+
+    private func ring(for metric: Metric) -> some View {
+        TelemetryRing(
+            fraction: metric.fraction,
+            value: metric.value,
+            label: metric.label,
+            detail: metric.detail
+        )
     }
 
     // MARK: - Mixer

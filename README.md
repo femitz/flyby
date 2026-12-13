@@ -21,6 +21,7 @@ The interface is available in English and Brazilian Portuguese. It follows the s
 ### Monitoring
 - **CPU %**: processor usage via Mach APIs
 - **RAM %**: memory usage via `vm_statistics64`
+- **Disk**: storage usage and free space on the startup volume
 - **Thermal state**: the system's official thermal state (Nominal, Fair, Serious, Critical)
 - **Menu bar readout**: the values you pick sit next to the menu bar icon, and the thermal indicator appears only when the Mac runs warm
 - **Configurable refresh**: 1, 2, 5, 10 or 30 seconds
@@ -133,12 +134,12 @@ Run the unit tests with `swift test`.
 ### Menu bar
 The title shows the monitors you enabled and refreshes every 2 seconds:
 ```
-CPU 12% · RAM 47%
+CPU 12% · RAM 47% · Disk 63 GB
 ```
 With a single monitor the label is dropped (`12%`). Click it to open the panel.
 
 ### Panel
-- **Telemetry**: rings for CPU, memory and thermal state
+- **Telemetry**: rings for CPU, memory, disk and thermal state
 - **Mixer**: master volume and the apps that are playing audio
 - **Preferences**: opens inside the panel and has the sections `Monitors`, `Dock`, `Scrolling`, `Refresh rate`, `App icon`, `Language`, `System` and `App updates`
 
@@ -160,7 +161,7 @@ Flyby/
 │   ├── App/SystemMonitorApp.swift         # App delegate, menu bar item
 │   ├── Design/Brand.swift                 # Palette, fonts, shared components
 │   ├── Services/
-│   │   ├── SystemMonitorService.swift     # CPU, RAM, thermal
+│   │   ├── SystemMonitorService.swift     # CPU, RAM, disk, thermal
 │   │   ├── AppVolumeService.swift         # Per-app volume (Core Audio taps)
 │   │   ├── OutputVolumeService.swift      # Master volume and mute
 │   │   ├── DockService.swift              # Dock profiles and running apps
