@@ -103,6 +103,19 @@ enum L10n {
            "Replaces the macOS Dock while on. Turn it off or quit Flyby and it comes back as it was.")
     }
     static var dockAutoHide: String { tr("Ocultar automaticamente", "Auto-hide") }
+    static var dockPosition: String { tr("Posição", "Position") }
+    static func dockPositionName(_ position: DockPosition) -> String {
+        switch position {
+        case .bottom: return tr("Inferior", "Bottom")
+        case .left: return tr("Esquerda", "Left")
+        case .right: return tr("Direita", "Right")
+        }
+    }
+    static var dockIconSize: String { tr("Tamanho dos ícones", "Icon size") }
+    static var dockShowDownloads: String { tr("Mostrar Downloads", "Show Downloads") }
+    static var dockShowTrash: String { tr("Mostrar Lixeira", "Show Trash") }
+    static var dockDisplay: String { tr("Monitor", "Display") }
+    static var primaryDisplay: String { tr("Principal", "Primary") }
     static var dockOtherProfiles: String { tr("Apps abertos de outros perfis", "Open apps from other profiles") }
     static var dockHoverEffects: String { tr("Efeito ao passar o mouse", "Hover effect") }
     static func hoverEffectName(_ effect: DockHoverEffect) -> String {

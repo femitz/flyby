@@ -23,6 +23,19 @@ struct LaunchAtLoginController {
     )
 }
 
+/// Which edge of the screen the Flyby Dock sits on.
+enum DockPosition: String, CaseIterable, Identifiable, Codable {
+    case bottom
+    case left
+    case right
+
+    var id: String { rawValue }
+
+    var isVertical: Bool { self != .bottom }
+
+    var displayName: String { L10n.dockPositionName(self) }
+}
+
 final class AppSettings: ObservableObject {
     static let shared = AppSettings()
     
@@ -59,6 +72,37 @@ final class AppSettings: ObservableObject {
 
     @Published var dockAutoHide: Bool {
         didSet { defaults.set(dockAutoHide, forKey: Self.dockAutoHideKey) }
+    }
+
+    @Published var dockPosition: DockPosition {
+        didSet { defaults.set(dockPosition.rawValue, forKey: Self.dockPositionKey) }
+    }
+
+    static let dockIconSizeRange: ClosedRange<Double> = 32...72
+    static let defaultDockIconSize: Double = 48
+
+    @Published var dockIconSize: Double {
+        didSet {
+            let clamped = Self.clampDockIconSize(dockIconSize)
+            if dockIconSize != clamped {
+                dockIconSize = clamped
+                return
+            }
+            defaults.set(clamped, forKey: Self.dockIconSizeKey)
+        }
+    }
+
+    @Published var dockShowDownloads: Bool {
+        didSet { defaults.set(dockShowDownloads, forKey: Self.dockShowDownloadsKey) }
+    }
+
+    @Published var dockShowTrash: Bool {
+        didSet { defaults.set(dockShowTrash, forKey: Self.dockShowTrashKey) }
+    }
+
+    /// Preferred display (`CGDirectDisplayID`) when auto-hide is off. `0` means primary screen.
+    @Published var dockDisplayID: UInt32 {
+        didSet { defaults.set(Int(dockDisplayID), forKey: Self.dockDisplayIDKey) }
     }
 
     /// The dock icons react to the pointer (on by default); `dockHoverEffect` is how.
@@ -116,6 +160,11 @@ final class AppSettings: ObservableObject {
     private static let customDockEnabledKey = "customDockEnabled"
     private static let dockShowRunningFromOtherProfilesKey = "dockShowRunningFromOtherProfiles"
     private static let dockAutoHideKey = "dockAutoHide"
+    private static let dockPositionKey = "dockPosition"
+    private static let dockIconSizeKey = "dockIconSize"
+    private static let dockShowDownloadsKey = "dockShowDownloads"
+    private static let dockShowTrashKey = "dockShowTrash"
+    private static let dockDisplayIDKey = "dockDisplayID"
     private static let dockHoverEffectsEnabledKey = "dockHoverEffectsEnabled"
     private static let dockHoverEffectKey = "dockHoverEffect"
     private static let showMenuBarIconKey = "showMenuBarIcon"
@@ -127,6 +176,11 @@ final class AppSettings: ObservableObject {
 
     private static func storedBool(_ key: String, in defaults: UserDefaults) -> Bool {
         defaults.object(forKey: key) == nil ? true : defaults.bool(forKey: key)
+    }
+
+    static func clampDockIconSize(_ value: Double) -> Double {
+        guard value.isFinite, value > 0 else { return defaultDockIconSize }
+        return min(max(value.rounded(), dockIconSizeRange.lowerBound), dockIconSizeRange.upperBound)
     }
     
     /// `defaults` is `.standard` in the app; the tests pass a throwaway suite.
@@ -144,6 +198,13 @@ final class AppSettings: ObservableObject {
         showMenuBarIcon = Self.storedBool(Self.showMenuBarIconKey, in: defaults)
         customDockEnabled = defaults.bool(forKey: Self.customDockEnabledKey)
         dockAutoHide = Self.storedBool(Self.dockAutoHideKey, in: defaults)
+        dockPosition = defaults.string(forKey: Self.dockPositionKey).flatMap(DockPosition.init(rawValue:)) ?? .bottom
+        let storedIconSize = defaults.double(forKey: Self.dockIconSizeKey)
+        dockIconSize = storedIconSize > 0 ? Self.clampDockIconSize(storedIconSize) : Self.defaultDockIconSize
+        dockShowDownloads = Self.storedBool(Self.dockShowDownloadsKey, in: defaults)
+        dockShowTrash = Self.storedBool(Self.dockShowTrashKey, in: defaults)
+        let storedDisplay = defaults.integer(forKey: Self.dockDisplayIDKey)
+        dockDisplayID = storedDisplay > 0 ? UInt32(storedDisplay) : 0
         dockHoverEffectsEnabled = Self.storedBool(Self.dockHoverEffectsEnabledKey, in: defaults)
         dockHoverEffect = defaults.string(forKey: Self.dockHoverEffectKey).flatMap(DockHoverEffect.init(rawValue:)) ?? .magnify
         dockShowRunningFromOtherProfiles = defaults.bool(forKey: Self.dockShowRunningFromOtherProfilesKey)

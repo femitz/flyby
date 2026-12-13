@@ -17,16 +17,22 @@ struct DockView: View {
     @ObservedObject private var settings = AppSettings.shared
 
     private let cornerRadius: CGFloat = 18
-    static let iconSize: CGFloat = 48
 
-    /// How far the hovered icon stays above its slot with the chosen effect.
+    static var iconSize: CGFloat { CGFloat(AppSettings.shared.dockIconSize) }
+
+    /// How far the hovered icon stays past its slot with the chosen effect.
     static var hoverRise: CGFloat {
         (AppSettings.shared.activeDockHoverEffect?.rise(for: iconSize) ?? 0).rounded(.up)
     }
 
-    /// Clear space above the glass where hover labels (and a raised icon) appear. It is part
-    /// of the window, but clicks on its transparent pixels go through to the windows behind.
+    /// Clear space above a bottom dock where hover labels (and a raised icon) appear.
     static var labelHeadroom: CGFloat { 32 + hoverRise }
+
+    /// Clear space beside a left/right dock where hover labels appear inward toward the desktop.
+    static var sideLabelHeadroom: CGFloat { 148 + hoverRise }
+
+    private var position: DockPosition { settings.dockPosition }
+    private var iconSide: CGFloat { CGFloat(settings.dockIconSize) }
 
     /// The icon under the pointer, if any. None while an icon is dragged.
     private var hovered: DockIconFrame? {
@@ -34,10 +40,18 @@ struct DockView: View {
         return iconFrames.last { $0.frame.contains(location) }
     }
 
+    private var headroomPadding: EdgeInsets {
+        switch position {
+        case .bottom: return EdgeInsets(top: Self.labelHeadroom, leading: 0, bottom: 0, trailing: 0)
+        case .left: return EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: Self.sideLabelHeadroom)
+        case .right: return EdgeInsets(top: 0, leading: Self.sideLabelHeadroom, bottom: 0, trailing: 0)
+        }
+    }
+
     var body: some View {
         let hovered = hovered
         return dock
-            .padding(.top, Self.labelHeadroom)
+            .padding(headroomPadding)
             .environment(\.dockHoveredID, hovered?.id)
             .coordinateSpace(name: DockSlots.space)
             .onPreferenceChange(DockSlots.self) { drag.slots = $0 }
@@ -45,10 +59,36 @@ struct DockView: View {
             // Drawn here rather than on each icon, so the clipped profile row cannot cut it off.
             .overlay {
                 if let hovered {
-                    HoverLabel(text: hovered.name)
-                        .position(x: hovered.frame.midX, y: hovered.frame.minY - 18 - Self.hoverRise)
+                    hoverLabelOverlay(for: hovered)
                 }
             }
+    }
+
+    @ViewBuilder
+    private func hoverLabelOverlay(for hovered: DockIconFrame) -> some View {
+        let gap: CGFloat = 10 + Self.hoverRise
+        switch position {
+        case .bottom:
+            HoverLabel(text: hovered.name)
+                .position(x: hovered.frame.midX, y: hovered.frame.minY - 18 - Self.hoverRise)
+        case .left:
+            GeometryReader { geo in
+                let x = hovered.frame.maxX + gap
+                let maxWidth = max(40, geo.size.width - x - 4)
+                HoverLabel(text: hovered.name)
+                    .frame(maxWidth: maxWidth, alignment: .leading)
+                    .position(x: x + maxWidth / 2, y: hovered.frame.midY)
+            }
+            .allowsHitTesting(false)
+        case .right:
+            GeometryReader { _ in
+                let maxWidth = max(40, hovered.frame.minX - gap - 4)
+                HoverLabel(text: hovered.name)
+                    .frame(maxWidth: maxWidth, alignment: .trailing)
+                    .position(x: hovered.frame.minX - gap - maxWidth / 2, y: hovered.frame.midY)
+            }
+            .allowsHitTesting(false)
+        }
     }
 
     /// The rows as drawn: while an icon is dragged over the profile row it already sits at
@@ -71,29 +111,35 @@ struct DockView: View {
 
     private var dock: some View {
         let rows = rows
-        return HStack(spacing: 2) {
+        return dockStack {
             ForEach(service.fixed) { entry in
-                DockIcon(entry: entry, service: service, section: .fixed, isDragged: false)
+                DockIcon(entry: entry, service: service, section: .fixed, isDragged: false, iconSize: iconSide, position: position)
             }
             profileSection(rows.profile)
-            divider
             if !rows.running.isEmpty {
-                ForEach(rows.running) { entry in
-                    DockIcon(entry: entry, service: service, section: .running, isDragged: entry.id == drag.session?.entry.id)
-                }
                 divider
+                ForEach(rows.running) { entry in
+                    DockIcon(entry: entry, service: service, section: .running, isDragged: entry.id == drag.session?.entry.id, iconSize: iconSide, position: position)
+                }
             }
-            DownloadsIcon(action: onDownloads)
-            TrashIcon(service: service)
+            if settings.dockShowDownloads || settings.dockShowTrash {
+                divider
+                if settings.dockShowDownloads {
+                    DownloadsIcon(iconSize: iconSide, position: position, action: onDownloads)
+                }
+                if settings.dockShowTrash {
+                    TrashIcon(service: service, iconSize: iconSide, position: position)
+                }
+            }
             if service.profiles.count > 1 {
-                ProfileDots(count: service.profiles.count, active: service.activeProfileIndex)
-                    .padding(.leading, 6)
-                    .padding(.trailing, 2)
+                ProfileDots(count: service.profiles.count, active: service.activeProfileIndex, vertical: !position.isVertical)
+                    .padding(position.isVertical ? .top : .leading, 6)
+                    .padding(position.isVertical ? .bottom : .trailing, 2)
             }
         }
-        .padding(.horizontal, 6)
+        .padding(.horizontal, position.isVertical ? 4 : 6)
         .padding(.top, 6)
-        .padding(.bottom, 3)
+        .padding(.bottom, position.isVertical ? 6 : 3)
         .background(DockGlass(cornerRadius: cornerRadius))
         .overlay(
             RoundedRectangle(cornerRadius: cornerRadius)
@@ -118,55 +164,136 @@ struct DockView: View {
         }
     }
 
+    @ViewBuilder
+    private func dockStack<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        if position.isVertical {
+            VStack(spacing: 2) { content() }
+        } else {
+            HStack(spacing: 2) { content() }
+        }
+    }
+
     private var divider: some View {
-        Rectangle()
-            .fill(Color.white.opacity(0.18))
-            .frame(width: 1, height: 44)
-            .padding(.horizontal, 6)
+        let length = max(28, (iconSide * 0.9).rounded())
+        return Group {
+            if position.isVertical {
+                Rectangle()
+                    .fill(Color.white.opacity(0.18))
+                    .frame(width: length, height: 1)
+                    .padding(.vertical, 6)
+            } else {
+                Rectangle()
+                    .fill(Color.white.opacity(0.18))
+                    .frame(width: 1, height: length)
+                    .padding(.horizontal, 6)
+            }
+        }
     }
 
     /// The active profile's apps. A new identity per profile makes SwiftUI swap the whole
-    /// row, sliding in from the side the scroll went towards.
+    /// row/column, sliding in from the side the scroll went towards.
     private func profileSection(_ apps: [DockEntry]) -> some View {
         let forward = service.lastSwitch == .forward
+        let insertionEdge: Edge
+        let removalEdge: Edge
+        if position.isVertical {
+            insertionEdge = forward ? .trailing : .leading
+            removalEdge = forward ? .leading : .trailing
+        } else {
+            insertionEdge = forward ? .bottom : .top
+            removalEdge = forward ? .top : .bottom
+        }
+        let overflow: OverflowClip = switch position {
+        case .bottom: OverflowClip(top: Self.labelHeadroom, sides: 24, bottom: 6)
+        case .left: OverflowClip(top: 24, leading: 6, bottom: 24, trailing: Self.sideLabelHeadroom)
+        case .right: OverflowClip(top: 24, leading: Self.sideLabelHeadroom, bottom: 24, trailing: 6)
+        }
         // The ZStack holds the outgoing and incoming rows during the swap and clips both
-        // to the dock's height.
+        // to the dock's thickness.
         return ZStack {
-            HStack(spacing: 2) {
+            dockStack {
                 ForEach(apps) { entry in
-                    DockIcon(entry: entry, service: service, section: .profile, isDragged: entry.id == drag.session?.entry.id)
+                    DockIcon(entry: entry, service: service, section: .profile, isDragged: entry.id == drag.session?.entry.id, iconSize: iconSide, position: position)
                 }
             }
             .id(service.activeProfileID)
             .transition(.asymmetric(
-                insertion: .move(edge: forward ? .bottom : .top).combined(with: .opacity),
-                removal: .move(edge: forward ? .top : .bottom).combined(with: .opacity)
+                insertion: .move(edge: insertionEdge).combined(with: .opacity),
+                removal: .move(edge: removalEdge).combined(with: .opacity)
             ))
         }
-        // Clipped to the row only while the rows slide; otherwise a hovered icon may grow
-        // past it, up into the headroom and over its neighbours.
-        .clipShape(service.isSwitching ? OverflowClip.none : OverflowClip(top: Self.labelHeadroom, sides: 24, bottom: 6))
+        // Clipped only while the rows slide; otherwise a hovered icon may grow past its slot.
+        .clipShape(service.isSwitching ? OverflowClip.none : overflow)
     }
 }
 
-/// One dot per profile, stacked vertically like the scroll that switches them.
+/// One dot per profile, stacked vertically on a horizontal dock and horizontally on a vertical dock.
 private struct ProfileDots: View {
     let count: Int
     let active: Int
+    let vertical: Bool
 
     /// Not read, but observing it redraws the view (its texts) when the language changes.
     @ObservedObject private var settings = AppSettings.shared
 
     var body: some View {
-        VStack(spacing: 5) {
-            ForEach(0..<count, id: \.self) { index in
-                Circle()
-                    .fill(index == active ? Brand.lua : Brand.poeira.opacity(0.45))
-                    .frame(width: 5, height: 5)
+        Group {
+            if vertical {
+                VStack(spacing: 5) { dots }
+            } else {
+                HStack(spacing: 5) { dots }
             }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(L10n.profilePosition(active + 1, of: count))
+    }
+
+    private var dots: some View {
+        ForEach(0..<count, id: \.self) { index in
+            Circle()
+                .fill(index == active ? Brand.lua : Brand.poeira.opacity(0.45))
+                .frame(width: 5, height: 5)
+        }
+    }
+}
+
+/// Places the running-indicator dot along the screen edge of an icon, matching the native Dock.
+private struct DockIconShell<Icon: View>: View {
+    let position: DockPosition
+    let showIndicator: Bool
+    @ViewBuilder let icon: () -> Icon
+
+    private var indicator: some View {
+        Circle()
+            .fill(Brand.ignicao)
+            .frame(width: 4, height: 4)
+            .opacity(showIndicator ? 1 : 0)
+    }
+
+    var body: some View {
+        Group {
+            switch position {
+            case .bottom:
+                VStack(spacing: 3) {
+                    icon()
+                    indicator
+                }
+                .padding(.horizontal, 2)
+            case .left:
+                HStack(spacing: 3) {
+                    indicator
+                    icon()
+                }
+                .padding(.vertical, 2)
+            case .right:
+                HStack(spacing: 3) {
+                    icon()
+                    indicator
+                }
+                .padding(.vertical, 2)
+            }
+        }
+        .contentShape(Rectangle())
     }
 }
 
@@ -176,25 +303,21 @@ private struct DockIcon: View {
     let section: DockDrag.Section
     /// The slot of the icon being dragged: kept for the layout, drawn by the floating copy.
     let isDragged: Bool
+    let iconSize: CGFloat
+    let position: DockPosition
 
     /// Not read, but observing it redraws the view (its texts) when the language changes.
     @ObservedObject private var settings = AppSettings.shared
 
     var body: some View {
         Button { service.open(entry) } label: {
-            VStack(spacing: 3) {
+            DockIconShell(position: position, showIndicator: entry.isRunning) {
                 Image(nsImage: entry.icon)
                     .resizable()
                     .interpolation(.high)
-                    .frame(width: DockView.iconSize, height: DockView.iconSize)
-                    .dockHover(entry.id)
-                Circle()
-                    .fill(Brand.ignicao)
-                    .frame(width: 4, height: 4)
-                    .opacity(entry.isRunning ? 1 : 0)
+                    .frame(width: iconSize, height: iconSize)
+                    .dockHover(entry.id, iconSize: iconSize, position: position)
             }
-            .padding(.horizontal, 2)
-            .contentShape(Rectangle())
         }
         .buttonStyle(DockIconButtonStyle())
         .opacity(isDragged ? 0 : 1)
@@ -233,23 +356,22 @@ extension DockIcon {
 private struct TrashIcon: View {
     static let hoverID = "flyby.trash"
     let service: DockService
+    let iconSize: CGFloat
+    let position: DockPosition
     @State private var targeted = false
     /// Not read, but observing it redraws the view (its texts) when the language changes.
     @ObservedObject private var settings = AppSettings.shared
 
     var body: some View {
         Button { service.openTrash() } label: {
-            VStack(spacing: 3) {
+            DockIconShell(position: position, showIndicator: false) {
                 Image(nsImage: NSImage(named: NSImage.trashEmptyName) ?? NSImage())
                     .resizable()
                     .interpolation(.high)
-                    .frame(width: DockView.iconSize, height: DockView.iconSize)
+                    .frame(width: iconSize, height: iconSize)
                     .brightness(targeted ? 0.15 : 0)
-                    .dockHover(Self.hoverID)
-                Color.clear.frame(width: 4, height: 4)
+                    .dockHover(Self.hoverID, iconSize: iconSize, position: position)
             }
-            .padding(.horizontal, 2)
-            .contentShape(Rectangle())
         }
         .buttonStyle(DockIconButtonStyle())
         .contextMenu {
@@ -272,24 +394,23 @@ private struct TrashIcon: View {
     }
 }
 
-/// The Downloads folder: a click shows the latest files above it (see DownloadsPopover).
+/// The Downloads folder: a click shows the latest files beside/above it (see DownloadsPopover).
 private struct DownloadsIcon: View {
     static let hoverID = "flyby.downloads"
+    let iconSize: CGFloat
+    let position: DockPosition
     let action: () -> Void
     private let folder = DownloadsStack.folder
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 3) {
+            DockIconShell(position: position, showIndicator: false) {
                 Image(nsImage: NSWorkspace.shared.icon(forFile: folder.path))
                     .resizable()
                     .interpolation(.high)
-                    .frame(width: DockView.iconSize, height: DockView.iconSize)
-                    .dockHover(Self.hoverID)
-                Color.clear.frame(width: 4, height: 4)
+                    .frame(width: iconSize, height: iconSize)
+                    .dockHover(Self.hoverID, iconSize: iconSize, position: position)
             }
-            .padding(.horizontal, 2)
-            .contentShape(Rectangle())
         }
         .buttonStyle(DockIconButtonStyle())
         .dockLabel(id: Self.hoverID, name: FileManager.default.displayName(atPath: folder.path))
@@ -297,7 +418,7 @@ private struct DownloadsIcon: View {
     }
 }
 
-/// The name bubble above a hovered icon, like the native Dock's.
+/// The name bubble next to a hovered icon, like the native Dock's.
 private struct HoverLabel: View {
     let text: String
 
@@ -351,8 +472,8 @@ private extension View {
     }
 
     /// The chosen hover effect, played while the pointer is over the icon with this id.
-    func dockHover(_ id: String) -> some View {
-        modifier(DockIconHover(id: id))
+    func dockHover(_ id: String, iconSize: CGFloat, position: DockPosition) -> some View {
+        modifier(DockIconHover(id: id, iconSize: iconSize, position: position))
     }
 }
 
@@ -370,27 +491,49 @@ private extension EnvironmentValues {
 
 private struct DockIconHover: ViewModifier {
     let id: String
+    let iconSize: CGFloat
+    let position: DockPosition
     @Environment(\.dockHoveredID) private var hoveredID
     @ObservedObject private var settings = AppSettings.shared
 
     func body(content: Content) -> some View {
-        content.dockHoverEffect(settings.activeDockHoverEffect, active: hoveredID == id, side: DockView.iconSize)
+        content.dockHoverEffect(
+            settings.activeDockHoverEffect,
+            active: hoveredID == id,
+            side: iconSize,
+            position: position
+        )
     }
 }
 
 /// The view's own rectangle grown by the given margins, so content may overflow it that far.
 private struct OverflowClip: Shape {
     var top: CGFloat = 0
-    var sides: CGFloat = 0
+    var leading: CGFloat = 0
     var bottom: CGFloat = 0
+    var trailing: CGFloat = 0
+
+    init(top: CGFloat = 0, leading: CGFloat = 0, bottom: CGFloat = 0, trailing: CGFloat = 0) {
+        self.top = top
+        self.leading = leading
+        self.bottom = bottom
+        self.trailing = trailing
+    }
+
+    init(top: CGFloat = 0, sides: CGFloat = 0, bottom: CGFloat = 0) {
+        self.top = top
+        self.leading = sides
+        self.bottom = bottom
+        self.trailing = sides
+    }
 
     static let none = OverflowClip()
 
     func path(in rect: CGRect) -> Path {
         Path(CGRect(
-            x: rect.minX - sides,
+            x: rect.minX - leading,
             y: rect.minY - top,
-            width: rect.width + sides * 2,
+            width: rect.width + leading + trailing,
             height: rect.height + top + bottom
         ))
     }

@@ -27,6 +27,11 @@ import Testing
         #expect(settings.monitorAppVolume)
         #expect(settings.showMenuBarIcon)
         #expect(settings.dockAutoHide)
+        #expect(settings.dockPosition == .bottom)
+        #expect(settings.dockIconSize == 48)
+        #expect(settings.dockShowDownloads)
+        #expect(settings.dockShowTrash)
+        #expect(settings.dockDisplayID == 0)
         #expect(settings.dockHoverEffectsEnabled)
 
         // Anything that changes the desktop or needs Accessibility is opt-in.
@@ -48,6 +53,11 @@ import Testing
         settings.monitorDisk = false
         settings.customDockEnabled = true
         settings.dockHoverEffect = .spin
+        settings.dockPosition = .left
+        settings.dockIconSize = 60
+        settings.dockShowDownloads = false
+        settings.dockShowTrash = false
+        settings.dockDisplayID = 42
         settings.language = .en
         settings.refreshInterval = 2
 
@@ -56,6 +66,11 @@ import Testing
         #expect(!relaunched.monitorDisk)
         #expect(relaunched.customDockEnabled)
         #expect(relaunched.dockHoverEffect == .spin)
+        #expect(relaunched.dockPosition == .left)
+        #expect(relaunched.dockIconSize == 60)
+        #expect(!relaunched.dockShowDownloads)
+        #expect(!relaunched.dockShowTrash)
+        #expect(relaunched.dockDisplayID == 42)
         #expect(relaunched.language == .en)
         #expect(relaunched.refreshInterval == 2)
     }
@@ -64,15 +79,30 @@ import Testing
         defer { cleanUp() }
         // A value written by a newer or older build that this one does not know.
         defaults.set("zoom", forKey: "dockHoverEffect")
+        defaults.set("top", forKey: "dockPosition")
+        defaults.set(999.0, forKey: "dockIconSize")
         defaults.set("fr", forKey: "language")
         defaults.set("neon", forKey: "appIcon")
         defaults.set(0, forKey: "refreshInterval")
 
         let settings = AppSettings(defaults: defaults)
         #expect(settings.dockHoverEffect == .magnify)
+        #expect(settings.dockPosition == .bottom)
+        #expect(settings.dockIconSize == AppSettings.dockIconSizeRange.upperBound)
         #expect(settings.language == Language.system)
         #expect(settings.appIcon == .vacuo)
         #expect(settings.refreshInterval == 5.0)
+    }
+
+    @Test func dockIconSizeClampsToSupportedRange() {
+        defer { cleanUp() }
+        let settings = AppSettings(defaults: defaults)
+        settings.dockIconSize = 10
+        #expect(settings.dockIconSize == AppSettings.dockIconSizeRange.lowerBound)
+        settings.dockIconSize = 120
+        #expect(settings.dockIconSize == AppSettings.dockIconSizeRange.upperBound)
+        settings.dockIconSize = 0
+        #expect(settings.dockIconSize == AppSettings.defaultDockIconSize)
     }
 
     @Test func hoverEffectSwitchTurnsTheEffectOff() {

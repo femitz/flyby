@@ -84,6 +84,13 @@ struct PreferencesView: View {
                     .foregroundStyle(Brand.poeira)
                     .fixedSize(horizontal: false, vertical: true)
                 toggle(L10n.dockAutoHide, isOn: $settings.dockAutoHide)
+                if !settings.dockAutoHide, NSScreen.screens.count > 1 {
+                    dockDisplayPicker
+                }
+                dockPositionPicker
+                dockIconSizeSlider
+                toggle(L10n.dockShowDownloads, isOn: $settings.dockShowDownloads)
+                toggle(L10n.dockShowTrash, isOn: $settings.dockShowTrash)
                 toggle(L10n.dockOtherProfiles, isOn: $settings.dockShowRunningFromOtherProfiles)
                 toggle(L10n.dockHoverEffects, isOn: $settings.dockHoverEffectsEnabled)
                 if settings.dockHoverEffectsEnabled {
@@ -273,6 +280,103 @@ struct PreferencesView: View {
 
     private var updateStatus: String {
         L10n.updateStatus(updater.state, lastCheck: updater.lastCheck)
+    }
+
+    private var dockPositionPicker: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(L10n.dockPosition)
+                .font(Brand.sans(13, .medium))
+                .foregroundStyle(Brand.lua)
+            HStack(spacing: 6) {
+                ForEach(DockPosition.allCases) { position in
+                    let selected = settings.dockPosition == position
+                    Button(position.displayName) { settings.dockPosition = position }
+                        .buttonStyle(.plain)
+                        .font(Brand.sans(12, selected ? .medium : .regular))
+                        .foregroundStyle(selected ? Brand.lua : Brand.poeira)
+                        .frame(maxWidth: .infinity, minHeight: 30)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(selected ? Brand.orbita : Color.clear)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .strokeBorder(Brand.orbita, lineWidth: 1)
+                        )
+                        .contentShape(Rectangle())
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+        }
+    }
+
+    private var dockIconSizeSlider: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(L10n.dockIconSize)
+                    .font(Brand.sans(13, .medium))
+                    .foregroundStyle(Brand.lua)
+                Spacer()
+                Text("\(Int(settings.dockIconSize)) pt")
+                    .font(Brand.mono(12))
+                    .foregroundStyle(Brand.textSoft)
+            }
+            BrandSlider(
+                value: Binding(
+                    get: { settings.dockIconSize },
+                    set: { settings.dockIconSize = $0.rounded() }
+                ),
+                range: AppSettings.dockIconSizeRange,
+                accessibilityName: L10n.dockIconSize,
+                accessibilityValueText: "\(Int(settings.dockIconSize)) pt"
+            )
+        }
+    }
+
+    private var dockDisplayPicker: some View {
+        let screens = NSScreen.screens
+        let selectedIndex = DockPanelController.selectScreenIndex(
+            displayIDs: screens.map(\.flybyDisplayID),
+            preferredDisplayID: settings.dockDisplayID
+        ) ?? 0
+        return VStack(alignment: .leading, spacing: 6) {
+            Text(L10n.dockDisplay)
+                .font(Brand.sans(13, .medium))
+                .foregroundStyle(Brand.lua)
+            VStack(spacing: 4) {
+                ForEach(Array(screens.enumerated()), id: \.offset) { index, screen in
+                    let selected = index == selectedIndex
+                    let title = index == 0 ? "\(screen.localizedName) (\(L10n.primaryDisplay))" : screen.localizedName
+                    Button {
+                        settings.dockDisplayID = index == 0 ? 0 : screen.flybyDisplayID
+                    } label: {
+                        HStack(spacing: 8) {
+                            Circle()
+                                .fill(selected ? Brand.ignicao : Brand.orbita)
+                                .frame(width: 6, height: 6)
+                            Text(title)
+                                .font(Brand.sans(12, selected ? .medium : .regular))
+                                .foregroundStyle(selected ? Brand.lua : Brand.poeira)
+                                .lineLimit(1)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: 28)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(selected ? Brand.orbita : Color.clear)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .strokeBorder(Brand.orbita, lineWidth: 1)
+                        )
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+        }
     }
 
     /// One tile per effect; hovering a tile plays its effect on the Flyby icon.
