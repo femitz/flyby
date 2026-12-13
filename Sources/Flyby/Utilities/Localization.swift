@@ -139,6 +139,7 @@ enum L10n {
     static func version(_ value: String) -> String { tr("Versão \(value)", "Version \(value)") }
     static var install: String { tr("Instalar", "Install") }
     static var check: String { tr("Buscar", "Check") }
+    static var viewOnGitHub: String { tr("Ver no GitHub", "View on GitHub") }
 
     static func updateStatus(_ state: UpdateService.State, lastCheck: Date?) -> String {
         switch state {
@@ -173,8 +174,10 @@ enum L10n {
         switch error {
         case .badResponse: return tr("resposta inválida do GitHub", "invalid response from GitHub")
         case .missingAsset: return tr("arquivo da versão não encontrado", "release file not found")
+        case .missingChecksums: return tr("arquivo de verificação ausente", "integrity file missing")
         case .badArchive: return tr("pacote inválido", "invalid package")
         case .checksumMismatch: return tr("verificação de integridade falhou", "integrity check failed")
+        case .signatureMismatch: return tr("assinatura do app não confere", "app signature mismatch")
         case .commandFailed(let tool): return tr("\(tool) falhou", "\(tool) failed")
         case .other(let message): return message
         }

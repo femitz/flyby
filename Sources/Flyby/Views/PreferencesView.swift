@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// Preferences, shown inside the panel in the same visual language as the main view.
@@ -11,7 +12,6 @@ struct PreferencesView: View {
     @ObservedObject private var settings = AppSettings.shared
     @ObservedObject private var updater = UpdateService.shared
     @ObservedObject private var scrollReverser = ScrollReverserService.shared
-    @State private var launchAtLogin = AppSettings.shared.launchAtLogin
     @State private var sectionsHeight: CGFloat = 0
     /// Held by @State without being observed: a scroll only redraws the indicator, not the sections.
     @State private var scrollMetrics = ScrollMetrics()
@@ -55,6 +55,7 @@ struct PreferencesView: View {
                     .offset(x: 12)
             }
         }
+        .onAppear { settings.refreshLaunchAtLogin() }
     }
 
     private static let scrollSpace = "preferencesScroll"
@@ -164,11 +165,8 @@ struct PreferencesView: View {
 
             section(L10n.system) {
                 toggle(L10n.launchAtLogin, isOn: Binding(
-                    get: { launchAtLogin },
-                    set: {
-                        launchAtLogin = $0
-                        settings.launchAtLogin = $0
-                    }
+                    get: { settings.launchAtLogin },
+                    set: { settings.setLaunchAtLogin($0) }
                 ))
             }
 
@@ -176,6 +174,10 @@ struct PreferencesView: View {
 
             section(L10n.appUpdates) {
                 updateRow
+                if case .available = updater.state,
+                   updater.availableNotes != nil || updater.availableReleaseURL != nil {
+                    releaseNotesBox
+                }
             }
         }
     }
@@ -212,6 +214,39 @@ struct PreferencesView: View {
                     .opacity(updater.isBusy ? 0.5 : 1)
             }
         }
+    }
+
+    private var releaseNotesBox: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let notes = updater.availableNotes {
+                ScrollView {
+                    Text(notes)
+                        .font(Brand.sans(12))
+                        .foregroundStyle(Brand.textSoft)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxHeight: 110)
+            }
+            if let url = updater.availableReleaseURL {
+                Button {
+                    NSWorkspace.shared.open(url)
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(L10n.viewOnGitHub)
+                        Image(systemName: "arrow.up.forward")
+                            .font(.system(size: 10, weight: .semibold))
+                    }
+                    .font(Brand.mono(11))
+                    .foregroundStyle(Brand.poeira)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Brand.vacuo))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Brand.orbita, lineWidth: 1))
     }
 
     private var permissionRow: some View {

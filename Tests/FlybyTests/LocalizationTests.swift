@@ -42,11 +42,19 @@ import Testing
         Language.$override.withValue(.en) {
             #expect(L10n.updateStatus(.failed(.install(.checksumMismatch)), lastCheck: nil)
                     == "Update failed: integrity check failed")
+            #expect(L10n.updateStatus(.failed(.install(.missingChecksums)), lastCheck: nil)
+                    == "Update failed: integrity file missing")
+            #expect(L10n.updateStatus(.failed(.install(.signatureMismatch)), lastCheck: nil)
+                    == "Update failed: app signature mismatch")
             #expect(L10n.updateStatus(.failed(.install(.commandFailed(tool: "codesign"))), lastCheck: nil)
                     == "Update failed: codesign failed")
             #expect(L10n.updateStatus(.available(version: "1.2.0"), lastCheck: nil) == "Version 1.2.0 available.")
         }
         Language.$override.withValue(.ptBR) {
+            #expect(L10n.updateStatus(.failed(.install(.missingChecksums)), lastCheck: nil)
+                    == "Falha ao atualizar: arquivo de verificação ausente")
+            #expect(L10n.updateStatus(.failed(.install(.signatureMismatch)), lastCheck: nil)
+                    == "Falha ao atualizar: assinatura do app não confere")
             #expect(L10n.updateStatus(.failed(.install(.other("disco cheio"))), lastCheck: nil)
                     == "Falha ao atualizar: disco cheio")
         }

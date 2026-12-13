@@ -1,11 +1,33 @@
 import Foundation
+import os
 import ServiceManagement
 import SwiftUI
+
+private let settingsLog = Logger(subsystem: "com.flyby.menubar", category: "settings")
+
+/// Abstracts `SMAppService.mainApp` so unit tests can verify login-item sync without
+/// touching the user's real Login Items.
+struct LaunchAtLoginController {
+    var isEnabled: () -> Bool
+    var setEnabled: (Bool) throws -> Void
+
+    static let system = LaunchAtLoginController(
+        isEnabled: { SMAppService.mainApp.status == .enabled },
+        setEnabled: { enabled in
+            if enabled {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+        }
+    )
+}
 
 final class AppSettings: ObservableObject {
     static let shared = AppSettings()
     
     private let defaults: UserDefaults
+    private let launchAtLoginController: LaunchAtLoginController
     @Published var monitorCPU: Bool {
         didSet { defaults.set(monitorCPU, forKey: Self.monitorCPUKey) }
     }
@@ -72,6 +94,23 @@ final class AppSettings: ObservableObject {
         didSet { defaults.set(reverseTrackpadScroll, forKey: Self.reverseTrackpadScrollKey) }
     }
 
+    @Published var refreshInterval: Double {
+        didSet {
+            let clamped = refreshInterval > 0 ? refreshInterval : 5.0
+            if refreshInterval != clamped {
+                refreshInterval = clamped
+                return
+            }
+            defaults.set(clamped, forKey: Self.refreshIntervalKey)
+        }
+    }
+
+    /// Mirrors `SMAppService.mainApp.status == .enabled` rather than a separate UserDefaults
+    /// flag, so changes made in System Settings → Login Items stay in sync.
+    @Published private(set) var launchAtLogin: Bool
+
+    private static let refreshIntervalKey = "refreshInterval"
+
     private static let reverseMouseScrollKey = "reverseMouseScroll"
     private static let reverseTrackpadScrollKey = "reverseTrackpadScroll"
     private static let customDockEnabledKey = "customDockEnabled"
@@ -91,8 +130,12 @@ final class AppSettings: ObservableObject {
     }
     
     /// `defaults` is `.standard` in the app; the tests pass a throwaway suite.
-    init(defaults: UserDefaults = .standard) {
+    init(
+        defaults: UserDefaults = .standard,
+        launchAtLoginController: LaunchAtLoginController = .system
+    ) {
         self.defaults = defaults
+        self.launchAtLoginController = launchAtLoginController
         monitorCPU = Self.storedBool(Self.monitorCPUKey, in: defaults)
         monitorRAM = Self.storedBool(Self.monitorRAMKey, in: defaults)
         monitorDisk = Self.storedBool(Self.monitorDiskKey, in: defaults)
@@ -108,39 +151,26 @@ final class AppSettings: ObservableObject {
         reverseTrackpadScroll = defaults.bool(forKey: Self.reverseTrackpadScrollKey)
         language = defaults.string(forKey: Self.languageKey).flatMap(Language.init(rawValue:)) ?? .system
         appIcon = defaults.string(forKey: Self.appIconKey).flatMap(AppIconStyle.init(rawValue:)) ?? .vacuo
+        let storedInterval = defaults.double(forKey: Self.refreshIntervalKey)
+        refreshInterval = storedInterval > 0 ? storedInterval : 5.0
+        launchAtLogin = launchAtLoginController.isEnabled()
     }
-    
-    var refreshInterval: Double {
-        get {
-            let value = defaults.double(forKey: "refreshInterval")
-            return value > 0 ? value : 5.0
-        }
-        set {
-            defaults.set(newValue, forKey: "refreshInterval")
-        }
-    }
-    
-    var launchAtLogin: Bool {
-        get {
-            defaults.bool(forKey: "launchAtLogin")
-        }
-        set {
-            defaults.set(newValue, forKey: "launchAtLogin")
-            setLaunchAtLogin(enabled: newValue)
+
+    /// Re-reads the real Login Items state from macOS (e.g. when Preferences opens).
+    func refreshLaunchAtLogin() {
+        let actual = launchAtLoginController.isEnabled()
+        if launchAtLogin != actual {
+            launchAtLogin = actual
         }
     }
 
-    private func setLaunchAtLogin(enabled: Bool) {
-        if #available(macOS 13.0, *) {
-            do {
-                if enabled {
-                    try SMAppService.mainApp.register()
-                } else {
-                    try SMAppService.mainApp.unregister()
-                }
-            } catch {
-                print("Error setting launch at login: \(error)")
-            }
+    func setLaunchAtLogin(_ enabled: Bool) {
+        do {
+            try launchAtLoginController.setEnabled(enabled)
+        } catch {
+            settingsLog.error("Failed to update launch at login (\(enabled, privacy: .public)): \(error.localizedDescription, privacy: .public)")
         }
+        // Always reflect the real system status so the toggle never lies after a failure.
+        launchAtLogin = launchAtLoginController.isEnabled()
     }
 }

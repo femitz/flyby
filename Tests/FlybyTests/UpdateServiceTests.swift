@@ -62,4 +62,38 @@ import Testing
         #expect(UpdateService.sha256Hex(Data("abc".utf8))
                 == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
     }
+
+    @Test func signingIdentityMatchesRequiresSameCertificateWhenSigned() {
+        let certA = Data([0x01, 0x02, 0x03])
+        let certB = Data([0x04, 0x05, 0x06])
+
+        #expect(UpdateService.signingIdentityMatches(currentCert: certA, candidateCert: certA))
+        #expect(!UpdateService.signingIdentityMatches(currentCert: certA, candidateCert: certB))
+        #expect(!UpdateService.signingIdentityMatches(currentCert: certA, candidateCert: nil))
+
+        // Ad-hoc installs have no certificate, so both ad-hoc and signed candidates pass.
+        #expect(UpdateService.signingIdentityMatches(currentCert: nil, candidateCert: nil))
+        #expect(UpdateService.signingIdentityMatches(currentCert: nil, candidateCert: certA))
+    }
+
+    @Test func releaseNotesAreCleanedAndChangelogLinkIsStripped() {
+        let raw = """
+        ## What's Changed
+        * feat: disk telemetry\r
+        \r
+        \r
+        * fix: menu bar timer
+
+        **Full Changelog**: https://github.com/femitz/flyby/compare/v1.4.0...v1.5.0
+        """
+        let expected = """
+        ## What's Changed
+        * feat: disk telemetry
+
+        * fix: menu bar timer
+        """
+        #expect(UpdateService.formatReleaseNotes(raw) == expected)
+        #expect(UpdateService.formatReleaseNotes("   \n\n**Full Changelog**: https://example.com\n") == nil)
+        #expect(UpdateService.formatReleaseNotes(nil) == nil)
+    }
 }

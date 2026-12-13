@@ -1,6 +1,7 @@
 import AppKit
 import CryptoKit
 import Foundation
+import Security
 
 /// Checks GitHub Releases for a newer Flyby, and installs it in place when the user asks.
 ///
@@ -32,6 +33,8 @@ final class UpdateService: ObservableObject {
 
     @Published private(set) var state: State = .idle
     @Published private(set) var lastCheck: Date?
+    @Published private(set) var availableNotes: String?
+    @Published private(set) var availableReleaseURL: URL?
 
     var currentVersion: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
@@ -53,6 +56,8 @@ final class UpdateService: ObservableObject {
         let version: String
         let zipURL: URL
         let checksumsURL: URL?
+        let notes: String?
+        let releaseURL: URL?
     }
 
     private static let repository = "femitz/flyby"
@@ -71,9 +76,11 @@ final class UpdateService: ObservableObject {
     /// timestamp, so the 5 h cadence survives sleep and relaunches.
     func startAutomaticChecks() {
         guard timer == nil else { return }
-        timer = Timer.scheduledTimer(withTimeInterval: 10 * 60, repeats: true) { [weak self] _ in
+        let timer = Timer.scheduledTimer(withTimeInterval: 10 * 60, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.checkIfDue() }
         }
+        timer.tolerance = 60
+        self.timer = timer
         Task { [weak self] in
             try? await Task.sleep(nanoseconds: 5_000_000_000)   // let the app settle first
             self?.checkIfDue()
@@ -97,12 +104,18 @@ final class UpdateService: ObservableObject {
             UserDefaults.standard.set(lastCheck, forKey: Self.lastCheckKey)
             if Self.isNewer(release.version, than: currentVersion) {
                 pending = release
+                availableNotes = release.notes
+                availableReleaseURL = release.releaseURL
                 state = .available(version: release.version)
             } else {
                 pending = nil
+                availableNotes = nil
+                availableReleaseURL = nil
                 state = .upToDate
             }
         } catch {
+            availableNotes = nil
+            availableReleaseURL = nil
             state = .failed(.check)
         }
     }
@@ -120,6 +133,8 @@ final class UpdateService: ObservableObject {
         struct Payload: Decodable {
             struct Asset: Decodable { let name: String; let browser_download_url: URL }
             let tag_name: String
+            let body: String?
+            let html_url: URL?
             let assets: [Asset]
         }
         let payload = try JSONDecoder().decode(Payload.self, from: data)
@@ -127,7 +142,13 @@ final class UpdateService: ObservableObject {
             throw UpdateError.missingAsset
         }
         let sums = payload.assets.first(where: { $0.name == "SHA256SUMS" })
-        return Release(version: Self.version(fromTag: payload.tag_name), zipURL: zip.browser_download_url, checksumsURL: sums?.browser_download_url)
+        return Release(
+            version: Self.version(fromTag: payload.tag_name),
+            zipURL: zip.browser_download_url,
+            checksumsURL: sums?.browser_download_url,
+            notes: Self.formatReleaseNotes(payload.body),
+            releaseURL: payload.html_url
+        )
     }
 
     /// "v1.2.3" -> "1.2.3". Release tags are `vX.Y.Z`; a tag without the prefix is kept as is.
@@ -167,7 +188,8 @@ final class UpdateService: ObservableObject {
         do {
             try FileManager.default.createDirectory(at: workDir, withIntermediateDirectories: true)
 
-            let (zipTemp, _) = try await URLSession.shared.download(from: release.zipURL)
+            let (zipTemp, zipResponse) = try await URLSession.shared.download(from: release.zipURL)
+            guard (zipResponse as? HTTPURLResponse)?.statusCode == 200 else { throw UpdateError.badResponse }
             let zipFile = workDir.appendingPathComponent(Self.assetName)
             try FileManager.default.moveItem(at: zipTemp, to: zipFile)
 
@@ -182,6 +204,12 @@ final class UpdateService: ObservableObject {
             guard FileManager.default.fileExists(atPath: newApp.path) else { throw UpdateError.badArchive }
             try Self.run("/usr/bin/codesign", ["--verify", "--deep", "--strict", newApp.path])
 
+            let currentCert = Self.leafCertificateData(for: appURL)
+            let candidateCert = Self.leafCertificateData(for: newApp)
+            guard Self.signingIdentityMatches(currentCert: currentCert, candidateCert: candidateCert) else {
+                throw UpdateError.signatureMismatch
+            }
+
             try launchReplacement(newApp: newApp, target: appURL, workDir: workDir)
             NSApp.terminate(nil)
         } catch {
@@ -191,13 +219,57 @@ final class UpdateService: ObservableObject {
     }
 
     private func verifyChecksum(of file: URL, release: Release) async throws {
-        guard let sumsURL = release.checksumsURL else { return }   // older releases may lack it
-        let (data, _) = try await URLSession.shared.data(from: sumsURL)
+        guard let sumsURL = release.checksumsURL else { throw UpdateError.missingChecksums }
+        let (data, response) = try await URLSession.shared.data(from: sumsURL)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw UpdateError.badResponse }
         guard let expected = Self.expectedChecksum(of: Self.assetName, in: String(decoding: data, as: UTF8.self))
         else { throw UpdateError.checksumMismatch }
 
         let actual = Self.sha256Hex(try Data(contentsOf: file, options: .mappedIfSafe))
         guard actual == expected else { throw UpdateError.checksumMismatch }
+    }
+
+    /// Cleans GitHub's generated release notes for display inside the Preferences panel.
+    nonisolated static func formatReleaseNotes(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        let lines = raw
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .split(separator: "\n", omittingEmptySubsequences: false)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.hasPrefix("**Full Changelog**:") }
+
+        var cleaned: [String] = []
+        for line in lines {
+            if line.isEmpty {
+                if !cleaned.isEmpty, cleaned.last != "" { cleaned.append("") }
+            } else {
+                cleaned.append(line)
+            }
+        }
+        while cleaned.last == "" { cleaned.removeLast() }
+        let result = cleaned.joined(separator: "\n")
+        return result.isEmpty ? nil : result
+    }
+
+    /// Returns the DER-encoded leaf signing certificate of `appURL`, or nil for ad-hoc / unsigned apps.
+    nonisolated private static func leafCertificateData(for appURL: URL) -> Data? {
+        var staticCode: SecStaticCode?
+        guard SecStaticCodeCreateWithPath(appURL as CFURL, [], &staticCode) == errSecSuccess,
+              let staticCode else { return nil }
+        var infoCF: CFDictionary?
+        let flags = SecCSFlags(rawValue: kSecCSSigningInformation)
+        guard SecCodeCopySigningInformation(staticCode, flags, &infoCF) == errSecSuccess,
+              let info = infoCF as? [String: Any],
+              let certs = info[kSecCodeInfoCertificates as String] as? [SecCertificate],
+              let leaf = certs.first else { return nil }
+        return SecCertificateCopyData(leaf) as Data
+    }
+
+    /// Ensures a certificate-signed installation only accepts updates signed by the same certificate.
+    /// Ad-hoc builds carry no certificate (`currentCert == nil`), so any valid bundle passes there.
+    nonisolated static func signingIdentityMatches(currentCert: Data?, candidateCert: Data?) -> Bool {
+        guard let currentCert else { return true }
+        return candidateCert == currentCert
     }
 
     /// The lowercased hash listed for `asset` in a `shasum -a 256` file ("<hash>  <name>" per line).
@@ -254,6 +326,6 @@ final class UpdateService: ObservableObject {
 
     /// Why an install failed. Worded by `L10n`; `other` carries the system's own message.
     enum UpdateError: Error, Equatable {
-        case badResponse, missingAsset, badArchive, checksumMismatch, commandFailed(tool: String), other(String)
+        case badResponse, missingAsset, missingChecksums, badArchive, checksumMismatch, signatureMismatch, commandFailed(tool: String), other(String)
     }
 }

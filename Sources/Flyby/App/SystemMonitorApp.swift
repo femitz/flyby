@@ -68,10 +68,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
             updateButtonTitle()
         }
-        
-        Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.updateButtonTitle() }
-        }
     }
     
     @objc private func togglePanel() {
@@ -80,6 +76,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func observeSettings() {
+        service.didUpdate
+            .sink { [weak self] in self?.updateButtonTitle() }
+            .store(in: &cancellables)
+
         settings.objectWillChange
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in

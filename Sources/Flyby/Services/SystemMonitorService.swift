@@ -1,8 +1,8 @@
-import Foundation
+import Combine
 import Darwin
-import IOKit
-import SwiftUI
+import Foundation
 
+@MainActor
 final class SystemMonitorService: ObservableObject {
     static let shared = SystemMonitorService()
 
@@ -13,28 +13,37 @@ final class SystemMonitorService: ObservableObject {
     @Published var diskUsage: Double = 0
     @Published var diskFreeBytes: Int64 = 0
     @Published var diskTotalBytes: Int64 = 0
-    @Published var gpuUsage: Double = 0
     @Published var thermalState: SystemThermalState = .nominal
-    
-    @Published var refreshInterval: Double = 5.0
+
+    @Published private(set) var refreshInterval: Double
+
+    /// Emits once after each metrics cycle finishes applying new values.
+    let didUpdate = PassthroughSubject<Void, Never>()
 
     private var timer: Timer?
     private var previousCPUInfo: host_cpu_load_info?
     private var isRunning = false
     private var isRefreshing = false
+    private var cancellables = Set<AnyCancellable>()
 
     private init() {
-        loadSettings()
+        refreshInterval = AppSettings.shared.refreshInterval
+        AppSettings.shared.$refreshInterval
+            .dropFirst()
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] interval in
+                self?.applyInterval(interval)
+            }
+            .store(in: &cancellables)
     }
 
     func start() {
         guard !isRunning else { return }
         isRunning = true
-        
-        // Primeiro refresh síncrono para ter dados iniciais
+
+        // First synchronous refresh so initial values are available immediately.
         refreshNow()
-        
-        // Iniciar timer para atualizaões periódicas
         startTimer()
     }
 
@@ -45,8 +54,12 @@ final class SystemMonitorService: ObservableObject {
     }
 
     func updateInterval(_ interval: Double) {
+        AppSettings.shared.refreshInterval = interval
+        applyInterval(AppSettings.shared.refreshInterval)
+    }
+
+    private func applyInterval(_ interval: Double) {
         refreshInterval = interval
-        saveSettings()
         if isRunning {
             timer?.invalidate()
             startTimer()
@@ -54,61 +67,88 @@ final class SystemMonitorService: ObservableObject {
     }
 
     private func startTimer() {
-        timer = Timer.scheduledTimer(withTimeInterval: refreshInterval, repeats: true) { [weak self] _ in
-            self?.refreshAsync()
+        let timer = Timer.scheduledTimer(withTimeInterval: refreshInterval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshAsync() }
         }
+        timer.tolerance = min(refreshInterval * 0.1, 1.0)
+        self.timer = timer
     }
 
     private func refreshAsync() {
         guard !isRefreshing else { return }
         isRefreshing = true
-        
-        Task { @MainActor in
-            let (cpu, ram, disk, thermal) = await self.gatherMetricsAsync()
-            self.apply(cpu: cpu, ram: ram, disk: disk, thermal: thermal)
+
+        let request = makeMetricsRequest()
+        Task { [weak self] in
+            let result = await Task.detached(priority: .utility) {
+                Self.gatherMetrics(request)
+            }.value
+            guard let self else { return }
+            self.apply(result)
             self.isRefreshing = false
         }
     }
 
-    /// Atualiza imediatamente (usado ao ligar/desligar um monitor).
+    /// Updates immediately (used on startup and when toggling a monitor).
     func refreshNow() {
-        let (cpu, ram, disk, thermal) = gatherMetricsSync()
-        apply(cpu: cpu, ram: ram, disk: disk, thermal: thermal)
+        apply(Self.gatherMetrics(makeMetricsRequest()))
     }
 
-    private func apply(cpu: Double, ram: RAMInfo, disk: DiskInfo, thermal: SystemThermalState) {
-        cpuUsage = cpu
-        ramUsage = ram.usagePercent
-        ramUsedGB = ram.usedGB
-        ramTotalGB = ram.totalGB
-        diskUsage = disk.usagePercent
-        diskFreeBytes = disk.freeBytes
-        diskTotalBytes = disk.totalBytes
-        thermalState = thermal
-    }
-
-    private func gatherMetricsSync() -> (Double, RAMInfo, DiskInfo, SystemThermalState) {
+    private func makeMetricsRequest() -> MetricsRequest {
         let settings = AppSettings.shared
+        return MetricsRequest(
+            monitorCPU: settings.monitorCPU,
+            monitorRAM: settings.monitorRAM,
+            monitorDisk: settings.monitorDisk,
+            monitorThermal: settings.monitorThermal,
+            previousCPU: settings.monitorCPU ? previousCPUInfo : nil
+        )
+    }
 
+    private func apply(_ result: MetricsResult) {
+        previousCPUInfo = result.nextCPUInfo
+        cpuUsage = result.cpu
+        ramUsage = result.ram.usagePercent
+        ramUsedGB = result.ram.usedGB
+        ramTotalGB = result.ram.totalGB
+        diskUsage = result.disk.usagePercent
+        diskFreeBytes = result.disk.freeBytes
+        diskTotalBytes = result.disk.totalBytes
+        thermalState = result.thermal
+        didUpdate.send()
+    }
+
+    private struct MetricsRequest: Sendable {
+        let monitorCPU: Bool
+        let monitorRAM: Bool
+        let monitorDisk: Bool
+        let monitorThermal: Bool
+        let previousCPU: host_cpu_load_info?
+    }
+
+    private struct MetricsResult: Sendable {
         let cpu: Double
-        if settings.monitorCPU {
-            cpu = getCPUMetrics()
+        let nextCPUInfo: host_cpu_load_info?
+        let ram: RAMInfo
+        let disk: DiskInfo
+        let thermal: SystemThermalState
+    }
+
+    nonisolated private static func gatherMetrics(_ request: MetricsRequest) -> MetricsResult {
+        let (cpu, nextCPUInfo): (Double, host_cpu_load_info?)
+        if request.monitorCPU {
+            (cpu, nextCPUInfo) = getCPUMetrics(previous: request.previousCPU)
         } else {
-            previousCPUInfo = nil // evita delta antigo ao religar
-            cpu = 0
+            (cpu, nextCPUInfo) = (0, nil)
         }
 
-        let ram = settings.monitorRAM ? getRAMMetrics() : RAMInfo(totalGB: 0, usedGB: 0, freeGB: 0)
-        let disk = settings.monitorDisk ? getDiskMetrics() : DiskInfo(totalBytes: 0, freeBytes: 0)
-        let thermal = settings.monitorThermal ? getThermalState() : .nominal
-        return (cpu, ram, disk, thermal)
+        let ram = request.monitorRAM ? getRAMMetrics() : RAMInfo(totalGB: 0, usedGB: 0, freeGB: 0)
+        let disk = request.monitorDisk ? getDiskMetrics() : DiskInfo(totalBytes: 0, freeBytes: 0)
+        let thermal = request.monitorThermal ? getThermalState() : .nominal
+        return MetricsResult(cpu: cpu, nextCPUInfo: nextCPUInfo, ram: ram, disk: disk, thermal: thermal)
     }
 
-    private func gatherMetricsAsync() async -> (Double, RAMInfo, DiskInfo, SystemThermalState) {
-        gatherMetricsSync()
-    }
-
-    private func getCPUMetrics() -> Double {
+    nonisolated private static func getCPUMetrics(previous: host_cpu_load_info?) -> (Double, host_cpu_load_info?) {
         var cpuLoadInfo = host_cpu_load_info()
         var count = mach_msg_type_number_t(MemoryLayout<host_cpu_load_info>.stride / MemoryLayout<integer_t>.stride)
 
@@ -118,40 +158,30 @@ final class SystemMonitorService: ObservableObject {
             }
         }
 
-        guard result == KERN_SUCCESS else { return 0 }
+        guard result == KERN_SUCCESS else { return (0, previous) }
 
-        let currentUser = Double(cpuLoadInfo.cpu_ticks.0)
-        let currentSystem = Double(cpuLoadInfo.cpu_ticks.1)
-        let currentIdle = Double(cpuLoadInfo.cpu_ticks.2)
-        let currentNice = Double(cpuLoadInfo.cpu_ticks.3)
-
-        // Primeira leitura - inicializar previous
-        guard let previous = previousCPUInfo else {
-            previousCPUInfo = cpuLoadInfo
-            return 0
+        // First reading: seed `previous` before calculating a delta.
+        guard let previous else {
+            return (0, cpuLoadInfo)
         }
 
-        let prevUser = Double(previous.cpu_ticks.0)
-        let prevSystem = Double(previous.cpu_ticks.1)
-        let prevIdle = Double(previous.cpu_ticks.2)
-        let prevNice = Double(previous.cpu_ticks.3)
+        let usage = cpuUsageFraction(previous: previous, current: cpuLoadInfo)
+        return (usage, cpuLoadInfo)
+    }
 
-        // Calcular deltas
-        let deltaUser = max(0, currentUser - prevUser)
-        let deltaSystem = max(0, currentSystem - prevSystem)
-        let deltaIdle = max(0, currentIdle - prevIdle)
-        let deltaNice = max(0, currentNice - prevNice)
+    /// Computes CPU utilization (0...1) from two consecutive Mach tick snapshots.
+    nonisolated static func cpuUsageFraction(previous: host_cpu_load_info, current: host_cpu_load_info) -> Double {
+        let deltaUser = max(0, Double(current.cpu_ticks.0) - Double(previous.cpu_ticks.0))
+        let deltaSystem = max(0, Double(current.cpu_ticks.1) - Double(previous.cpu_ticks.1))
+        let deltaIdle = max(0, Double(current.cpu_ticks.2) - Double(previous.cpu_ticks.2))
+        let deltaNice = max(0, Double(current.cpu_ticks.3) - Double(previous.cpu_ticks.3))
 
         let deltaTotal = deltaUser + deltaSystem + deltaIdle + deltaNice
-        
-        previousCPUInfo = cpuLoadInfo
-
         guard deltaTotal > 0 else { return 0 }
-        
         return min((deltaUser + deltaSystem + deltaNice) / deltaTotal, 1.0)
     }
 
-    private func getRAMMetrics() -> RAMInfo {
+    nonisolated private static func getRAMMetrics() -> RAMInfo {
         var vmStats = vm_statistics64()
         var count = mach_msg_type_number_t(MemoryLayout<vm_statistics64_data_t>.stride / MemoryLayout<integer_t>.stride)
 
@@ -183,13 +213,13 @@ final class SystemMonitorService: ObservableObject {
         return RAMInfo(totalGB: totalGB, usedGB: usedGB, freeGB: freeGB)
     }
 
-    private func systemPageSize() -> vm_size_t {
+    nonisolated private static func systemPageSize() -> vm_size_t {
         var pageSize: vm_size_t = 0
         let result = host_page_size(mach_host_self(), &pageSize)
         return result == KERN_SUCCESS && pageSize > 0 ? pageSize : vm_kernel_page_size
     }
 
-    private func getDiskMetrics() -> DiskInfo {
+    nonisolated private static func getDiskMetrics() -> DiskInfo {
         let url = URL(fileURLWithPath: "/")
         guard let values = try? url.resourceValues(forKeys: [
             .volumeTotalCapacityKey,
@@ -209,7 +239,7 @@ final class SystemMonitorService: ObservableObject {
         return DiskInfo(totalBytes: totalBytes, freeBytes: freeBytes)
     }
 
-    private func getThermalState() -> SystemThermalState {
+    nonisolated private static func getThermalState() -> SystemThermalState {
         switch ProcessInfo.processInfo.thermalState {
         case .nominal:
             return .nominal
@@ -222,19 +252,6 @@ final class SystemMonitorService: ObservableObject {
         @unknown default:
             return .nominal
         }
-    }
-
-    private func loadSettings() {
-        let defaults = UserDefaults.standard
-        refreshInterval = defaults.double(forKey: "refreshInterval")
-        if refreshInterval == 0 {
-            refreshInterval = 5.0
-        }
-    }
-
-    private func saveSettings() {
-        let defaults = UserDefaults.standard
-        defaults.set(refreshInterval, forKey: "refreshInterval")
     }
 
     /// Builds the menu bar title for the enabled monitors. Drops metric labels when only one primary
@@ -271,7 +288,7 @@ final class SystemMonitorService: ObservableObject {
     }
 }
 
-struct RAMInfo {
+struct RAMInfo: Sendable {
     var totalGB: Double
     var usedGB: Double
     var freeGB: Double
@@ -282,7 +299,7 @@ struct RAMInfo {
     }
 }
 
-struct DiskInfo: Equatable {
+struct DiskInfo: Equatable, Sendable {
     var totalBytes: Int64
     var freeBytes: Int64
 
@@ -330,7 +347,7 @@ struct DiskInfo: Equatable {
     }
 }
 
-enum SystemThermalState: String, CaseIterable {
+enum SystemThermalState: String, CaseIterable, Sendable {
     case nominal = "Nominal"
     case fair = "Fair"
     case serious = "Serious"
@@ -357,15 +374,6 @@ enum SystemThermalState: String, CaseIterable {
         case .fair: return 0.5
         case .serious: return 0.75
         case .critical: return 1.0
-        }
-    }
-
-    var color: Color {
-        switch self {
-        case .nominal: return .green
-        case .fair: return .yellow
-        case .serious: return .orange
-        case .critical: return .red
         }
     }
 }
