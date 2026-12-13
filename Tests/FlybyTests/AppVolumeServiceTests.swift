@@ -65,11 +65,28 @@ import Testing
         #expect(plan.tapsToCreate == [.init(app: spotify, gain: 0.25)])
     }
 
-    @Test func perceptualGainUsesQuadraticCurve() {
+    @Test func perceptualGainUsesQuadraticCurveAndOptionalBoost() {
         #expect(AppVolumeService.perceptualGain(for: 0) == 0)
         #expect(abs(AppVolumeService.perceptualGain(for: 0.5) - 0.25) < 0.0001)
         #expect(AppVolumeService.perceptualGain(for: 1.0) == 1.0)
         #expect(AppVolumeService.perceptualGain(for: -0.5) == 0)
+        // Standard mode caps at 1.0; boost mode scales up to 3.0x at 200%.
+        #expect(AppVolumeService.perceptualGain(for: 1.5, maxVolume: AppVolumeService.standardMaxVolume) == 1.0)
+        #expect(abs(AppVolumeService.perceptualGain(for: 1.5, maxVolume: AppVolumeService.boostMaxVolume) - 2.0) < 0.0001)
+        #expect(abs(AppVolumeService.perceptualGain(for: 2.0, maxVolume: AppVolumeService.boostMaxVolume) - 3.0) < 0.0001)
+    }
+
+    @Test func sampleGainAppliesSoftClippingOnlyAboveUnity() {
+        // Attenuation (<= 1.0) stays strictly linear.
+        #expect(abs(AppVolumeService.applySampleGain(0.5, gain: 0.5) - 0.25) < 0.0001)
+        #expect(abs(AppVolumeService.applySampleGain(0.8, gain: 1.0) - 0.8) < 0.0001)
+        // Boost (> 1.0) stays bounded in (-1, 1) via tanh soft-clipping.
+        let boostedQuiet = AppVolumeService.applySampleGain(0.2, gain: 2.0)
+        #expect(boostedQuiet > 0.2 && boostedQuiet < 1.0)
+        let boostedPeak = AppVolumeService.applySampleGain(0.9, gain: 3.0)
+        #expect(boostedPeak > 0.9 && boostedPeak < 1.0)
+        let boostedNegPeak = AppVolumeService.applySampleGain(-0.9, gain: 3.0)
+        #expect(boostedNegPeak < -0.9 && boostedNegPeak > -1.0)
     }
 
     @Test func failedAppsSkipRetryingWhileKeepingVisibility() {
@@ -142,13 +159,13 @@ import Testing
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
         AppVolumeService.savePersisted(
-            volumes: ["a": 0.5, "b": -0.2, "c": 1.0, "d": 1.5],
+            volumes: ["a": 0.5, "b": -0.2, "c": 1.0, "d": 1.5, "e": 3.5],
             muted: ["b", "z"],
             to: defaults
         )
 
         let loaded = AppVolumeService.loadPersisted(from: defaults)
-        #expect(loaded.volumes == ["a": 0.5, "b": 0.0])
+        #expect(loaded.volumes == ["a": 0.5, "b": 0.0, "d": 1.5, "e": 2.0])
         #expect(loaded.muted == ["b", "z"])
 
         AppVolumeService.savePersisted(volumes: [:], muted: [], to: defaults)

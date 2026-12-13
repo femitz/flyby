@@ -58,6 +58,11 @@ final class AppSettings: ObservableObject {
         didSet { defaults.set(monitorAppVolume, forKey: Self.monitorAppVolumeKey) }
     }
 
+    /// Off by default: allows boosting per-app volume up to 200% with soft clipping.
+    @Published var appVolumeBoostEnabled: Bool {
+        didSet { defaults.set(appVolumeBoostEnabled, forKey: Self.appVolumeBoostEnabledKey) }
+    }
+
     @Published var appIcon: AppIconStyle {
         didSet { defaults.set(appIcon.rawValue, forKey: Self.appIconKey) }
     }
@@ -169,6 +174,7 @@ final class AppSettings: ObservableObject {
     private static let dockHoverEffectKey = "dockHoverEffect"
     private static let showMenuBarIconKey = "showMenuBarIcon"
     private static let monitorAppVolumeKey = "monitorAppVolume"
+    private static let appVolumeBoostEnabledKey = "appVolumeBoostEnabled"
     private static let monitorCPUKey = "monitorCPU"
     private static let monitorRAMKey = "monitorRAM"
     private static let monitorDiskKey = "monitorDisk"
@@ -195,6 +201,7 @@ final class AppSettings: ObservableObject {
         monitorDisk = Self.storedBool(Self.monitorDiskKey, in: defaults)
         monitorThermal = Self.storedBool(Self.monitorThermalKey, in: defaults)
         monitorAppVolume = Self.storedBool(Self.monitorAppVolumeKey, in: defaults)
+        appVolumeBoostEnabled = defaults.bool(forKey: Self.appVolumeBoostEnabledKey)
         showMenuBarIcon = Self.storedBool(Self.showMenuBarIconKey, in: defaults)
         customDockEnabled = defaults.bool(forKey: Self.customDockEnabledKey)
         dockAutoHide = Self.storedBool(Self.dockAutoHideKey, in: defaults)

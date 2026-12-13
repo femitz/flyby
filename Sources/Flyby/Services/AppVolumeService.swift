@@ -41,9 +41,15 @@ struct AppVolumeReconciliation: Equatable {
 final class AppVolumeService: ObservableObject {
     static let shared = AppVolumeService()
 
-    nonisolated static let maxVolume = 1.0
+    nonisolated static let standardMaxVolume = 1.0
+    nonisolated static let boostMaxVolume = 2.0
+    nonisolated static let maxVolume = boostMaxVolume
     nonisolated private static let volumesKey = "appVolumes"
     nonisolated private static let mutedKey = "appMuted"
+
+    var activeMaxVolume: Double {
+        AppSettings.shared.appVolumeBoostEnabled ? Self.boostMaxVolume : Self.standardMaxVolume
+    }
 
     @Published private(set) var apps: [AudioApp] = []
     @Published private(set) var volumes: [String: Double] = [:]
@@ -74,6 +80,27 @@ final class AppVolumeService: ObservableObject {
                 enabled ? self?.start() : self?.stop()
             }
             .store(in: &cancellables)
+
+        AppSettings.shared.$appVolumeBoostEnabled
+            .dropFirst()
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self, self.timer != nil else { return }
+                self.reapplyAllGains()
+            }
+            .store(in: &cancellables)
+    }
+
+    func openAudioCaptureSettings() {
+        let urlString = if #available(macOS 14.2, *) {
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture"
+        } else {
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
+        }
+        if let url = URL(string: urlString) {
+            NSWorkspace.shared.open(url)
+        }
     }
 
     // MARK: - Persistence
@@ -134,7 +161,7 @@ final class AppVolumeService: ObservableObject {
     // MARK: - Public API
 
     func volume(for appID: String) -> Double {
-        volumes[appID] ?? 1.0
+        min(volumes[appID] ?? 1.0, activeMaxVolume)
     }
 
     func isMuted(_ appID: String) -> Bool {
@@ -143,7 +170,7 @@ final class AppVolumeService: ObservableObject {
 
     func setVolume(_ value: Double, for appID: String) {
         guard isSupported else { return }
-        let clamped = min(max(value, 0), Self.maxVolume)
+        let clamped = min(max(value, 0), activeMaxVolume)
         volumes[appID] = abs(clamped - 1.0) < 0.01 ? nil : clamped
         failedTapAppIDs.remove(appID)
         persist()
@@ -176,21 +203,44 @@ final class AppVolumeService: ObservableObject {
         }
     }
 
-    /// Converts a UI slider level (0...1) to a perceptual amplitude multiplier using a
-    /// quadratic curve, so 50% sounds roughly half as loud instead of nearly full volume.
-    nonisolated static func perceptualGain(for volume: Double) -> Float {
+    /// Converts a UI slider level to a perceptual amplitude multiplier:
+    /// - 0...1 uses a quadratic curve so 50% sounds roughly half as loud.
+    /// - 1...2 (when boost is enabled) scales up to 3.0x (~+9.5 dB), paired with soft-clipping in `applySampleGain`.
+    nonisolated static func perceptualGain(for volume: Double, maxVolume: Double = standardMaxVolume) -> Float {
         let clamped = min(max(volume, 0), maxVolume)
-        return Float(clamped * clamped)
+        if clamped <= 1.0 {
+            return Float(clamped * clamped)
+        }
+        return Float(1.0 + (clamped - 1.0) * 2.0)
+    }
+
+    /// Applies `gain` to an audio sample. Below or at unity gain (<= 1.0) it is pure linear
+    /// attenuation; above unity gain it applies smooth `tanh` soft-clipping to prevent harsh digital clipping.
+    nonisolated static func applySampleGain(_ sample: Float, gain: Float) -> Float {
+        let scaled = sample * gain
+        return gain > 1.0 ? tanhf(scaled) : scaled
     }
 
     /// Effective amplitude gain: 0 when muted, otherwise the perceptual gain for the chosen volume (1.0 = untouched).
-    nonisolated static func effectiveGain(for appID: String, volumes: [String: Double], muted: Set<String>) -> Float {
+    nonisolated static func effectiveGain(
+        for appID: String,
+        volumes: [String: Double],
+        muted: Set<String>,
+        maxVolume: Double = standardMaxVolume
+    ) -> Float {
         if muted.contains(appID) { return 0 }
-        return perceptualGain(for: volumes[appID] ?? 1.0)
+        return perceptualGain(for: volumes[appID] ?? 1.0, maxVolume: maxVolume)
     }
 
     private func effectiveGain(for appID: String) -> Float {
-        Self.effectiveGain(for: appID, volumes: volumes, muted: muted)
+        Self.effectiveGain(for: appID, volumes: volumes, muted: muted, maxVolume: activeMaxVolume)
+    }
+
+    private func reapplyAllGains() {
+        for app in apps {
+            applyGain(for: app.id)
+        }
+        refresh()
     }
 
     private func applyGain(for appID: String) {
@@ -257,7 +307,8 @@ final class AppVolumeService: ObservableObject {
         activeTapProcessIDs: [String: [AudioObjectID]],
         volumes: [String: Double],
         muted: Set<String>,
-        failedTapAppIDs: Set<String> = []
+        failedTapAppIDs: Set<String> = [],
+        maxVolume: Double = standardMaxVolume
     ) -> AppVolumeReconciliation {
         let discoveredByID = Dictionary(uniqueKeysWithValues: discovered.map { ($0.id, $0) })
 
@@ -279,7 +330,7 @@ final class AppVolumeService: ObservableObject {
                 tapsToRemove.append(id)
                 continue
             }
-            let gain = effectiveGain(for: id, volumes: volumes, muted: muted)
+            let gain = effectiveGain(for: id, volumes: volumes, muted: muted, maxVolume: maxVolume)
             if abs(gain - 1.0) < 0.01 || Set(existingPIDs) != Set(live.processObjectIDs) {
                 tapsToRemove.append(id)
             }
@@ -288,7 +339,7 @@ final class AppVolumeService: ObservableObject {
         let removedSet = Set(tapsToRemove)
         for app in discovered where !app.processObjectIDs.isEmpty {
             guard !failedTapAppIDs.contains(app.id) else { continue }
-            let gain = effectiveGain(for: app.id, volumes: volumes, muted: muted)
+            let gain = effectiveGain(for: app.id, volumes: volumes, muted: muted, maxVolume: maxVolume)
             guard abs(gain - 1.0) >= 0.01 else { continue }
             let hasValidTap = activeTapProcessIDs[app.id] != nil && !removedSet.contains(app.id)
             if !hasValidTap {
@@ -327,7 +378,8 @@ final class AppVolumeService: ObservableObject {
             activeTapProcessIDs: activeTapProcessIDs,
             volumes: volumes,
             muted: muted,
-            failedTapAppIDs: failedTapAppIDs
+            failedTapAppIDs: failedTapAppIDs,
+            maxVolume: activeMaxVolume
         )
 
         apps = plan.visibleApps
@@ -531,7 +583,9 @@ private final class AppTap {
                 let samples = Int(output[index].mDataByteSize) / MemoryLayout<Float>.size
                 let src = source.assumingMemoryBound(to: Float.self)
                 let dst = destination.assumingMemoryBound(to: Float.self)
-                for i in 0..<samples { dst[i] = src[i] * gain }
+                for i in 0..<samples {
+                    dst[i] = AppVolumeService.applySampleGain(src[i], gain: gain)
+                }
             }
         }
         guard status == noErr else { throw TapError(operation: "Creating the audio callback", status: status) }

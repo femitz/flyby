@@ -27,6 +27,7 @@ struct FlybyBackup: Codable, Equatable {
         var monitorDisk: Bool
         var monitorThermal: Bool
         var monitorAppVolume: Bool
+        var appVolumeBoostEnabled: Bool?
         var refreshInterval: Double
         var appIcon: String
         var showMenuBarIcon: Bool
@@ -69,6 +70,7 @@ struct FlybyBackup: Codable, Equatable {
                 monitorDisk: settings.monitorDisk,
                 monitorThermal: settings.monitorThermal,
                 monitorAppVolume: settings.monitorAppVolume,
+                appVolumeBoostEnabled: settings.appVolumeBoostEnabled,
                 refreshInterval: settings.refreshInterval,
                 appIcon: settings.appIcon.rawValue,
                 showMenuBarIcon: settings.showMenuBarIcon,
@@ -135,6 +137,7 @@ struct FlybyBackup: Codable, Equatable {
         target.monitorDisk = settings.monitorDisk
         target.monitorThermal = settings.monitorThermal
         target.monitorAppVolume = settings.monitorAppVolume
+        target.appVolumeBoostEnabled = settings.appVolumeBoostEnabled ?? false
         target.refreshInterval = settings.refreshInterval
         target.appIcon = AppIconStyle(rawValue: settings.appIcon) ?? .vacuo
         target.showMenuBarIcon = settings.showMenuBarIcon

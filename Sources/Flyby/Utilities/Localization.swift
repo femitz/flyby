@@ -63,6 +63,7 @@ enum L10n {
     static var mixer: String { "Mixer" }
     static var mainOutput: String { tr("Saída geral", "Main output") }
     static var audioOutput: String { tr("Saída de áudio", "Audio output") }
+    static var selectAudioOutput: String { tr("Selecionar saída de áudio", "Select audio output") }
     static var mixerEmpty: String { tr("Toque áudio em um app e ele aparece aqui.", "Play audio in an app and it shows up here.") }
     static var mixerUnsupported: String { tr("O volume por app exige macOS 14.2 ou mais recente.", "Per-app volume needs macOS 14.2 or later.") }
     static var muted: String { tr("mudo", "muted") }
@@ -96,6 +97,7 @@ enum L10n {
 
     static var monitors: String { tr("Monitores", "Monitors") }
     static var perAppVolume: String { tr("Volume por app", "Per-app volume") }
+    static var appVolumeBoost: String { tr("Boost de volume (até 200%)", "Volume boost (up to 200%)") }
     static var dock: String { "Dock" }
     static var flybyDock: String { tr("Dock do Flyby", "Flyby Dock") }
     static var flybyDockNote: String {

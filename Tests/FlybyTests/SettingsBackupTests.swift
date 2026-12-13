@@ -19,6 +19,7 @@ import Testing
         let source = AppSettings(defaults: srcDefaults)
         source.monitorCPU = false
         source.monitorDisk = false
+        source.appVolumeBoostEnabled = true
         source.refreshInterval = 10
         source.appIcon = .ignicao
         source.showMenuBarIcon = false
@@ -57,6 +58,7 @@ import Testing
         #expect(!destination.monitorCPU)
         #expect(destination.monitorRAM)
         #expect(!destination.monitorDisk)
+        #expect(destination.appVolumeBoostEnabled)
         #expect(destination.refreshInterval == 10)
         #expect(destination.appIcon == .ignicao)
         #expect(!destination.showMenuBarIcon)
@@ -109,6 +111,7 @@ import Testing
             exportedAt: Date(),
             settings: .init(
                 monitorCPU: true, monitorRAM: true, monitorDisk: true, monitorThermal: true, monitorAppVolume: true,
+                appVolumeBoostEnabled: nil,
                 refreshInterval: -5,
                 appIcon: "unknown",
                 showMenuBarIcon: true,

@@ -84,7 +84,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         panel.setFrame(NSRect(x: x, y: top - size.height, width: size.width, height: size.height), display: true)
         panel.makeKeyAndOrderFront(nil)
 
-        OutputVolumeService.shared.startPolling()
+        OutputVolumeService.shared.startObserving()
         clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self, weak button] _ in
             DispatchQueue.main.async {
                 // Keep the panel open while an export/import modal dialog is active so the
@@ -111,7 +111,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
-        OutputVolumeService.shared.stopPolling()
+        OutputVolumeService.shared.stopObserving()
         if let monitor = clickMonitor {
             NSEvent.removeMonitor(monitor)
             clickMonitor = nil

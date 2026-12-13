@@ -207,10 +207,7 @@ struct PanelView: View {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 BrandLabel(L10n.mixer)
                 Spacer()
-                Text(output.deviceName ?? L10n.audioOutput)
-                    .font(Brand.sans(12))
-                    .foregroundStyle(Brand.poeira)
-                    .lineLimit(1)
+                outputDeviceSelector
             }
             .padding(.bottom, 4)
 
@@ -246,11 +243,59 @@ struct PanelView: View {
             }
 
             if let error = appVolume.error {
-                Text(L10n.appVolumeError(error))
-                    .font(Brand.sans(11))
-                    .foregroundStyle(Brand.ignicao)
-                    .padding(.top, 4)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(L10n.appVolumeError(error))
+                        .font(Brand.sans(11))
+                        .foregroundStyle(Brand.ignicao)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button(L10n.openSettings) { appVolume.openAudioCaptureSettings() }
+                        .buttonStyle(.plain)
+                        .font(Brand.sans(12, .medium))
+                        .foregroundStyle(Brand.lua)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 28)
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Brand.orbita, lineWidth: 1))
+                }
+                .padding(.top, 4)
             }
+        }
+    }
+
+    @ViewBuilder
+    private var outputDeviceSelector: some View {
+        let title = output.deviceName ?? L10n.audioOutput
+        if output.outputDevices.count > 1 {
+            Menu {
+                ForEach(output.outputDevices) { device in
+                    Button {
+                        output.selectOutputDevice(device.id)
+                    } label: {
+                        if device.id == output.currentDeviceID {
+                            Label(device.name, systemImage: "checkmark")
+                        } else {
+                            Text(device.name)
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(title)
+                        .font(Brand.sans(12))
+                        .foregroundStyle(Brand.poeira)
+                        .lineLimit(1)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(Brand.poeira)
+                }
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize(horizontal: true, vertical: false)
+            .accessibilityLabel("\(L10n.selectAudioOutput): \(title)")
+        } else {
+            Text(title)
+                .font(Brand.sans(12))
+                .foregroundStyle(Brand.poeira)
+                .lineLimit(1)
         }
     }
 
@@ -264,7 +309,7 @@ struct PanelView: View {
                         get: { appVolume.volume(for: app.id) },
                         set: { appVolume.setVolume($0, for: app.id) }
                     ),
-                    range: 0...AppVolumeService.maxVolume,
+                    range: 0...appVolume.activeMaxVolume,
                     isMuted: appVolume.isMuted(app.id),
                     onToggleMute: { appVolume.setMuted(!appVolume.isMuted(app.id), for: app.id) }
                 )
