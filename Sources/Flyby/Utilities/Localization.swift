@@ -240,10 +240,23 @@ enum L10n {
         case .automationFinder: return tr("Automação (Finder)", "Automation (Finder)")
         }
     }
+    /// What Flyby does with the permission.
+    static func permissionPurpose(_ permission: FlybyPermission) -> String {
+        switch permission {
+        case .accessibility: return tr("Para inverter a rolagem", "To reverse scrolling")
+        case .audioCapture: return tr("Para o volume por app", "For per-app volume")
+        case .downloads: return tr("Para mostrar downloads no Dock", "To show downloads in the Dock")
+        case .automationFinder: return tr("Para esvaziar a Lixeira", "To empty the Trash")
+        }
+    }
+    static var permissionOnDemandNote: String {
+        tr("Sob demanda: o macOS pergunta na primeira vez que você usa o recurso.",
+           "On demand: macOS asks the first time you use the feature.")
+    }
     static func permissionState(_ state: PermissionState) -> String {
         switch state {
         case .granted: return tr("Permitido", "Allowed")
-        case .denied: return tr("Pendente", "Blocked")
+        case .denied: return tr("Bloqueado", "Blocked")
         case .onDemand: return tr("Sob demanda", "On demand")
         }
     }

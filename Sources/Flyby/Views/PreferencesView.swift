@@ -234,6 +234,12 @@ struct PreferencesView: View {
             case .permissions:
                 section(L10n.permissions) {
                     permissionsBox
+                    if permissionSnapshots.contains(where: { $0.state == .onDemand }) {
+                        Text(L10n.permissionOnDemandNote)
+                            .font(Brand.sans(12))
+                            .foregroundStyle(Brand.poeira)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             case .updates:
                 section(L10n.appUpdates) {
@@ -250,36 +256,43 @@ struct PreferencesView: View {
     private var permissionsBox: some View {
         VStack(spacing: 6) {
             ForEach(permissionSnapshots) { item in
-                HStack(spacing: 8) {
-                    Circle()
-                        .fill(item.needsAttention ? Brand.ignicao : (item.state == .granted ? Brand.lua : Brand.orbita))
-                        .frame(width: 6, height: 6)
-                        .accessibilityHidden(true)
-                    Text(L10n.permissionName(item.permission))
-                        .font(Brand.sans(12, .medium))
-                        .foregroundStyle(Brand.lua)
-                        .lineLimit(1)
-                    Spacer(minLength: 4)
-                    Text(L10n.permissionState(item.state))
-                        .font(Brand.mono(11))
-                        .foregroundStyle(item.needsAttention ? Brand.ignicao : Brand.poeira)
-                    Button {
-                        PermissionsDiagnostics.openSettings(for: item.permission)
-                    } label: {
-                        HStack(spacing: 2) {
-                            Text(L10n.settingsShort)
-                            Image(systemName: "arrow.up.forward")
-                                .font(.system(size: 9, weight: .semibold))
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 8) {
+                        Circle()
+                            .fill(item.needsAttention ? Brand.ignicao : (item.state == .granted ? Brand.lua : Brand.orbita))
+                            .frame(width: 6, height: 6)
+                            .accessibilityHidden(true)
+                        Text(L10n.permissionName(item.permission))
+                            .font(Brand.sans(12, .medium))
+                            .foregroundStyle(Brand.lua)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 4)
+                        Text(L10n.permissionState(item.state))
+                            .font(Brand.mono(11))
+                            .foregroundStyle(item.needsAttention ? Brand.ignicao : Brand.poeira)
+                        Button {
+                            PermissionsDiagnostics.openSettings(for: item.permission)
+                        } label: {
+                            HStack(spacing: 2) {
+                                Text(L10n.settingsShort)
+                                Image(systemName: "arrow.up.forward")
+                                    .font(.system(size: 9, weight: .semibold))
+                            }
+                            .font(Brand.mono(11))
+                            .foregroundStyle(Brand.textSoft)
+                            .padding(.horizontal, 7)
+                            .frame(minHeight: 24)
+                            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Brand.orbita, lineWidth: 1))
+                            .contentShape(Rectangle())
                         }
-                        .font(Brand.mono(11))
-                        .foregroundStyle(Brand.textSoft)
-                        .padding(.horizontal, 7)
-                        .frame(minHeight: 24)
-                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Brand.orbita, lineWidth: 1))
-                        .contentShape(Rectangle())
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("\(L10n.openSettings): \(L10n.permissionName(item.permission)). \(L10n.permissionPurpose(item.permission))")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(L10n.openSettings): \(L10n.permissionName(item.permission))")
+                    Text(L10n.permissionPurpose(item.permission))
+                        .font(Brand.sans(11))
+                        .foregroundStyle(Brand.poeira)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.leading, 14)   // under the name, past the status dot
                 }
             }
         }
