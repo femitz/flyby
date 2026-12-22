@@ -112,7 +112,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Added
 - Initial release of Flyby for Apple Silicon macOS: CPU, RAM, and thermal state monitoring, Core Audio per-app volume mixer, profile-based Flyby Dock, independent mouse/trackpad scroll direction reverser, and GitHub Releases updater.
 
-[Unreleased]: https://github.com/femitz/flyby/compare/v1.8.0...HEAD
+[Unreleased]: https://github.com/femitz/flyby/compare/v1.9.0...HEAD
+[1.9.0]: https://github.com/femitz/flyby/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/femitz/flyby/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/femitz/flyby/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/femitz/flyby/compare/v1.5.0...v1.6.0

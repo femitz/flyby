@@ -194,7 +194,7 @@ struct TelemetryRing: View {
 
                 Text(value)
                     .font(Brand.mono(17, .medium))
-                    .minimumScaleFactor(0.7)
+                    .minimumScaleFactor(0.6)   // "Crítico" and "Critical" need it
                     .lineLimit(1)
                     .frame(width: 50)
             }
@@ -269,10 +269,12 @@ struct BrandSlider: View {
                     value = range.lowerBound + ratio * span
                 }
             )
-            // Runs after the drag above has taken the second click's position.
+            // Runs after the drag above has taken the second click's position. SwiftUI counts two
+            // quick clicks anywhere on the track; AppKit's count also wants them in one place,
+            // so choosing two levels in a row never jumps to the reset value.
             .simultaneousGesture(
                 TapGesture(count: 2).onEnded {
-                    if let resetValue { value = resetValue }
+                    if let resetValue, NSApp.currentEvent?.clickCount == 2 { value = resetValue }
                 }
             )
         }
@@ -284,7 +286,7 @@ struct BrandSlider: View {
         }
         .accessibilityElement()
         .accessibilityLabel(accessibilityName)
-        .accessibilityValue(accessibilityValueText ?? "\(Int(value * 100)) %")
+        .accessibilityValue(accessibilityValueText ?? "\(Int((value * 100).rounded())) %")
         .accessibilityAdjustableAction { direction in
             let step = (range.upperBound - range.lowerBound) / 20
             switch direction {

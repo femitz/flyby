@@ -167,9 +167,12 @@ Apple does not provide a public API for actual temperature readings. Thermal sta
 Flyby/
 ├── Sources/Flyby/
 │   ├── App/SystemMonitorApp.swift         # App delegate, menu bar item
-│   ├── Design/Brand.swift                 # Palette, fonts, shared components
+│   ├── Design/
+│   │   ├── Brand.swift                    # Palette, fonts, shared components
+│   │   └── SliderScroll.swift             # Scrolling over a slider
 │   ├── Services/
 │   │   ├── SystemMonitorService.swift     # CPU, RAM, disk, thermal
+│   │   ├── SystemSignal.swift             # What the panel footer says about the Mac
 │   │   ├── AppVolumeService.swift         # Per-app volume (Core Audio taps)
 │   │   ├── OutputVolumeService.swift      # Master volume and mute
 │   │   ├── DockService.swift              # Dock profiles and running apps
@@ -180,7 +183,8 @@ Flyby/
 │   │   └── UpdateService.swift            # GitHub Releases updater
 │   ├── Views/
 │   │   ├── PanelController.swift          # Menu bar panel
-│   │   ├── PanelView.swift                # Telemetry and mixer
+│   │   ├── PanelView.swift                # Pages, telemetry and footer
+│   │   ├── MixerView.swift                # Volume mixer
 │   │   ├── PreferencesView.swift
 │   │   ├── DockPanelController.swift      # Dock window, drag and scroll
 │   │   ├── DockView.swift

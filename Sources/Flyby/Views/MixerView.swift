@@ -131,13 +131,12 @@ struct MixerView: View {
     }
 
     /// Stands in for the icon of an app with no known path: the first letter or digit of
-    /// its first two words, so "T3 Code (Beta)" is "TC" and punctuation never shows.
+    /// its first two words, so "T3 Code (Beta)" is "TC". A name with neither shows its first character.
     nonisolated static func initials(for name: String) -> String {
-        name.split(whereSeparator: \.isWhitespace)
+        let letters = name.split(whereSeparator: \.isWhitespace)
             .compactMap { $0.first { $0.isLetter || $0.isNumber } }
             .prefix(2)
-            .map { $0.uppercased() }
-            .joined()
+        return letters.isEmpty ? String(name.prefix(1)) : letters.map { $0.uppercased() }.joined()
     }
 }
 

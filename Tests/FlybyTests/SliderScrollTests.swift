@@ -111,4 +111,11 @@ import Testing
         #expect(send(&gesture, x: -20, y: 5, phase: .began, inList: true) == .take(0.6))
         #expect(send(&gesture, x: -2, y: 9, phase: .changed, value: 0.6, inList: true) == .take(0.61))
     }
+
+    @Test func swipingUpAtTheTopStillReportsTheValue() {
+        // A muted app at 100% has nowhere to go, but setting its volume is what unmutes it.
+        var gesture = SliderScroll()
+        _ = send(&gesture, y: 10, phase: .began, value: 1)
+        #expect(send(&gesture, y: 10, phase: .changed, value: 1) == .take(1))
+    }
 }

@@ -166,12 +166,12 @@ import Testing
         #expect(plan.visibleApps.first?.bundlePath == "/Applications/Spotify.app")
     }
 
-    @Test func initialsComeFromLettersAndDigitsOnly() {
+    @Test func initialsPreferLettersAndDigits() {
         #expect(MixerView.initials(for: "T3 Code (Beta)") == "TC")
         #expect(MixerView.initials(for: "Google Chrome") == "GC")
         #expect(MixerView.initials(for: "spotify") == "S")
         #expect(MixerView.initials(for: "(Beta) - 1Password") == "B1")
-        #expect(MixerView.initials(for: "---") == "")
+        #expect(MixerView.initials(for: "---") == "-")
     }
 
     @Test func movingTheSliderAboveZeroUnmutes() {

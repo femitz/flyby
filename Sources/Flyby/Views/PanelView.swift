@@ -54,6 +54,7 @@ struct PanelView: View {
     @ObservedObject private var updater = UpdateService.shared
     /// Nil until read, and again whenever nothing shows it, so old rows never reappear.
     @State private var processes: ProcessSnapshot?
+    @State private var processRefresh: Task<Void, Never>?
 
     var body: some View {
         Group {
@@ -105,7 +106,7 @@ struct PanelView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     BrandLabel(L10n.telemetry)
                     telemetryRings
-                    if let metric = state.inspectedMetric {
+                    if let metric = openDrawer {
                         topProcessesDrawer(for: metric)
                     }
                 }
@@ -333,17 +334,27 @@ struct PanelView: View {
         state.inspectedMetric = state.inspectedMetric == metric ? nil : metric
     }
 
+    /// The metric whose process drawer shows: turning its monitor off takes the drawer along.
+    private var openDrawer: TopProcessMetric? {
+        switch state.inspectedMetric {
+        case .cpu: return settings.monitorCPU ? .cpu : nil
+        case .memory: return settings.monitorRAM ? .memory : nil
+        case nil: return nil
+        }
+    }
+
     /// `ps` runs only while something on screen shows its result.
     private var needsProcesses: Bool {
         state.isVisible && state.page == .main
-            && (state.inspectedMetric != nil || service.signal.culpritMetric != nil)
+            && (openDrawer != nil || service.signal.culpritMetric != nil)
     }
 
     private func refreshProcesses() {
         guard needsProcesses else { return }
-        Task {
+        processRefresh?.cancel()   // so a slow older read never replaces a newer one
+        processRefresh = Task {
             let result = await ProcessMonitor.snapshot()
-            guard needsProcesses else { return }
+            guard !Task.isCancelled, needsProcesses else { return }
             processes = result
         }
     }
@@ -470,7 +481,7 @@ struct PanelView: View {
         case .steady:
             EmptyView()
         case .thermal(let thermal):
-            Text(L10n.thermalName(thermal))
+            Text(L10n.thermalMeaning(thermal))
         case .memory, .cpu:
             if let metric = signal.culpritMetric, let top = processes?[metric].first {
                 // The name gives way first, so the number is never the part cut off.

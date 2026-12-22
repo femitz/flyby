@@ -250,8 +250,8 @@ enum L10n {
         }
     }
     static var permissionOnDemandNote: String {
-        tr("Sob demanda: o macOS pergunta na primeira vez que você usa o recurso.",
-           "On demand: macOS asks the first time you use the feature.")
+        tr("Sob demanda: se ainda não foi permitido, o macOS pergunta quando você usar o recurso.",
+           "On demand: if not allowed yet, macOS asks when you use the feature.")
     }
     static func permissionState(_ state: PermissionState) -> String {
         switch state {

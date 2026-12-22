@@ -103,8 +103,8 @@ struct SliderScroll {
         claimed = true
         let next = min(max((position ?? value) + Double(delta) * Self.valuePerPoint, range.lowerBound), range.upperBound)
         position = next
-        let rounded = Self.rounded(next, in: range)
-        return .take(rounded == value ? nil : rounded)
+        // Sent even when unchanged: setting a muted app's volume is what unmutes it.
+        return .take(Self.rounded(next, in: range))
     }
 
     /// `strictly` asks for a clearly sideways movement, for sliders inside a scrolling list.
