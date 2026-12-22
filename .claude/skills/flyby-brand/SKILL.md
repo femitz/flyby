@@ -56,7 +56,10 @@ drawn in a 120×120 box). The dot at the start of the trail is the accent.
 - Panel: 380pt wide, Casco surface, 1px Órbita border, 16pt radius, 20pt padding, 20pt between sections,
   1px Órbita dividers between sections.
 - **Telemetry ring** (`TelemetryRing`): 88pt, 5pt track in Órbita, Lua arc with round caps, 10pt Ignição dot at the
-  tip, mono value inside, label (13pt medium) and mono detail (11pt Poeira) below.
+  tip, mono value inside, label (13pt medium) and mono detail (11pt Poeira) below. A state with fixed steps
+  (thermal) cuts the track into that many segments with gaps, lit in Lua up to the current one. A ring that opens
+  something shows a small Poeira chevron beside its label (up when open), a tooltip and a hover fill quieter than
+  the selected one (Vácuo, 1px Órbita).
 - **Mixer row** (`MixerRow`): 32pt Órbita tile with initials, name + mono value, 4pt slider with Ignição fill and a
   14pt Lua thumb, 44pt mute button. Muted rows drop to 60% opacity, fill `#4A5266`, value reads "mudo".
 - **Buttons** (`BrandButtonStyle`): text only, 44pt minimum hit target, Órbita fill on hover.

@@ -161,6 +161,7 @@ struct PanelView: View {
         let detail: String
         let fraction: Double
         let inspectable: TopProcessMetric?
+        var segments: Int? = nil
     }
 
     private var metrics: [Metric] {
@@ -204,9 +205,10 @@ struct PanelView: View {
             result.append(Metric(
                 id: "thermal", label: L10n.thermal,
                 value: service.thermalState.shortName,
-                detail: L10n.system,
-                fraction: service.thermalState.fraction,
-                inspectable: nil
+                detail: L10n.thermalMeaning(service.thermalState),
+                fraction: Double(service.thermalState.step) / Double(SystemThermalState.allCases.count),
+                inspectable: nil,
+                segments: SystemThermalState.allCases.count
             ))
         }
 
@@ -279,7 +281,8 @@ struct PanelView: View {
             fraction: metric.fraction,
             value: metric.value,
             label: metric.label,
-            detail: metric.detail
+            detail: metric.detail,
+            segments: metric.segments
         )
         if let inspectable = metric.inspectable {
             let selected = inspectedMetric == inspectable

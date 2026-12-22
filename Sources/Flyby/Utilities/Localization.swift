@@ -94,6 +94,16 @@ enum L10n {
         }
     }
 
+    /// What a thermal state does to the Mac's speed.
+    static func thermalMeaning(_ state: SystemThermalState) -> String {
+        switch state {
+        case .nominal: return tr("Ritmo total", "Full speed")
+        case .fair: return tr("Aquecendo", "Warming up")
+        case .serious: return tr("Mais lento", "Slowed down")
+        case .critical: return tr("Muito lento", "Throttled")
+        }
+    }
+
     static func appVolumeError(_ error: AppVolumeError) -> String {
         switch error {
         case .controlFailed(let app, let detail):

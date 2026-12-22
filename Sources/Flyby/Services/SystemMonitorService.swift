@@ -584,13 +584,8 @@ enum SystemThermalState: String, CaseIterable, Sendable {
         L10n.thermalName(self)
     }
 
-    /// Ring fill for the thermal gauge (there is no public temperature API).
-    var fraction: Double {
-        switch self {
-        case .nominal: return 0.25
-        case .fair: return 0.5
-        case .serious: return 0.75
-        case .critical: return 1.0
-        }
+    /// How far up the four states this one is, 1...4 (there is no public temperature API).
+    var step: Int {
+        (Self.allCases.firstIndex(of: self) ?? 0) + 1
     }
 }
