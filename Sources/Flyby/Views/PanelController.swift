@@ -5,7 +5,11 @@ private final class FloatingPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
+    /// Handles Esc by going one page up; returns false when there is none, so the panel closes.
+    var onCancel: (() -> Bool)?
+
     override func cancelOperation(_ sender: Any?) {
+        if onCancel?() == true { return }
         close()
     }
 }
@@ -48,6 +52,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         panel.allowsToolTipsWhenApplicationIsInactive = true
         panel.appearance = NSAppearance(named: .darkAqua)
         panel.delegate = self
+        panel.onCancel = { [state] in state.goBack() }
 
         state.onSizeChange = { [weak self] size in
             // Outside the layout pass that reported it.
@@ -66,8 +71,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     private func show(relativeTo button: NSStatusBarButton) {
         guard let buttonWindow = button.window else { return }
 
-        state.showingPreferences = false
-        state.showingDockProfiles = false
+        state.page = .main
 
         let anchor = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
         let screen = buttonWindow.screen ?? NSScreen.main
@@ -85,6 +89,7 @@ final class PanelController: NSObject, NSWindowDelegate {
 
         panel.setFrame(NSRect(x: x, y: top - size.height, width: size.width, height: size.height), display: true)
         panel.makeKeyAndOrderFront(nil)
+        state.isVisible = true
 
         OutputVolumeService.shared.startObserving()
         clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self, weak button] _ in
@@ -113,6 +118,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        state.isVisible = false
         OutputVolumeService.shared.stopObserving()
         if let monitor = clickMonitor {
             NSEvent.removeMonitor(monitor)

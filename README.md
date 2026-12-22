@@ -29,6 +29,9 @@ The interface is available in English and Brazilian Portuguese. It follows the s
 ### Volume mixer
 - **Master volume and mute** of the default output device
 - **Per-app volume**: any app that is playing audio shows up in the panel with its own perceptual slider and mute button, up to 100%, with per-app levels saved across launches
+- Each row shows the app's icon, and a dot marks the apps that are playing right now
+- Scroll over a slider to change it: up or right is louder. When the app list is long enough to scroll, use a sideways scroll on its sliders
+- Double-click an app's slider to reset it to 100%. Moving the slider of a muted app unmutes it
 - Apps are controlled with Core Audio process taps, so this part needs **macOS 14.2 or later**. On older versions the mixer still controls the master volume
 - macOS asks for audio capture permission the first time you change an app's volume
 
@@ -47,7 +50,7 @@ An optional replacement for the macOS Dock, with the same glass look and profile
 - Finder is fixed and shows in every profile
 - It is off by default. While it is on, the native Dock is hidden. Turning it off or quitting Flyby restores your original Dock settings, and if Flyby crashes it restores them on the next launch
 
-Enable it in `Preferences > Dock` and edit profiles in `Preferences > Dock > Profiles`.
+Enable it in `Preferences > Dock`; its options appear while it is on, starting with `Profiles`, where you edit them.
 
 ### Scroll direction
 macOS has a single "natural scrolling" switch for every device. Flyby lets you reverse the mouse and the trackpad **independently**, so you can have the wheel work like on Windows while the trackpad stays natural.
@@ -143,9 +146,10 @@ CPU 12% · RAM 47% · Disk 63 GB
 With a single monitor the label is dropped (`12%`). Click it to open the panel.
 
 ### Panel
-- **Telemetry**: rings for CPU, memory, disk and thermal state
+- **Telemetry**: rings for CPU, memory, disk and thermal state. Click CPU or Memory to see what uses the most
+- **Signal**: the footer reads "Signal steady" while all is well. Otherwise it names the most serious problem among the enabled monitors, such as memory pressure and the app using the most memory
 - **Mixer**: master volume and the apps that are playing audio
-- **Preferences**: opens inside the panel and is split into icon tabs (hover one to see its name): `General` (language, app icon, login, backup), `Monitors` (with the refresh rate), `Dock`, `Scrolling`, `Permissions` and `App updates`
+- **Preferences**: opens inside the panel and is split into icon tabs (hover one to see its name): `General` (language, app icon, login, backup), `Monitors` (with the refresh rate), `Dock`, `Scrolling`, `Permissions` (what each one is for and its current status) and `App updates`. `Esc` goes one page up, and closes the panel from the main page
 
 ### Thermal state
 | State | Description |
@@ -163,9 +167,12 @@ Apple does not provide a public API for actual temperature readings. Thermal sta
 Flyby/
 ├── Sources/Flyby/
 │   ├── App/SystemMonitorApp.swift         # App delegate, menu bar item
-│   ├── Design/Brand.swift                 # Palette, fonts, shared components
+│   ├── Design/
+│   │   ├── Brand.swift                    # Palette, fonts, shared components
+│   │   └── SliderScroll.swift             # Scrolling over a slider
 │   ├── Services/
 │   │   ├── SystemMonitorService.swift     # CPU, RAM, disk, thermal
+│   │   ├── SystemSignal.swift             # What the panel footer says about the Mac
 │   │   ├── AppVolumeService.swift         # Per-app volume (Core Audio taps)
 │   │   ├── OutputVolumeService.swift      # Master volume and mute
 │   │   ├── DockService.swift              # Dock profiles and running apps
@@ -176,7 +183,8 @@ Flyby/
 │   │   └── UpdateService.swift            # GitHub Releases updater
 │   ├── Views/
 │   │   ├── PanelController.swift          # Menu bar panel
-│   │   ├── PanelView.swift                # Telemetry and mixer
+│   │   ├── PanelView.swift                # Pages, telemetry and footer
+│   │   ├── MixerView.swift                # Volume mixer
 │   │   ├── PreferencesView.swift
 │   │   ├── DockPanelController.swift      # Dock window, drag and scroll
 │   │   ├── DockView.swift

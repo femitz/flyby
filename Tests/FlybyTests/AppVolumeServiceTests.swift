@@ -151,6 +151,51 @@ import Testing
         #expect(plan.tapsToCreate.isEmpty)
     }
 
+    @Test func quietAdjustedAppKeepsItsIcon() {
+        var spotify = app("com.spotify.client", name: "Spotify")
+        spotify.bundlePath = "/Applications/Spotify.app"
+        let plan = AppVolumeService.reconcile(
+            discovered: [],
+            previousApps: [spotify],
+            runningBundleIDs: ["com.spotify.client"],
+            activeTapProcessIDs: [:],
+            volumes: ["com.spotify.client": 0.4],
+            muted: []
+        )
+
+        #expect(plan.visibleApps.first?.bundlePath == "/Applications/Spotify.app")
+    }
+
+    @Test func initialsPreferLettersAndDigits() {
+        #expect(MixerView.initials(for: "T3 Code (Beta)") == "TC")
+        #expect(MixerView.initials(for: "Google Chrome") == "GC")
+        #expect(MixerView.initials(for: "spotify") == "S")
+        #expect(MixerView.initials(for: "(Beta) - 1Password") == "B1")
+        #expect(MixerView.initials(for: "---") == "-")
+    }
+
+    @Test func movingTheSliderAboveZeroUnmutes() {
+        let state = AppVolumeService.settingVolume(0.4, for: "a", volumes: [:], muted: ["a", "b"])
+
+        #expect(state.muted == ["b"])
+        #expect(AppVolumeService.effectiveGain(for: "a", volumes: state.volumes, muted: state.muted)
+            == AppVolumeService.perceptualGain(for: 0.4))
+    }
+
+    @Test func movingTheSliderToZeroKeepsTheMute() {
+        let state = AppVolumeService.settingVolume(0, for: "a", volumes: ["a": 0.5], muted: ["a"])
+
+        #expect(state.muted == ["a"])
+        #expect(state.volumes == ["a": 0])
+    }
+
+    @Test func fullVolumeClearsTheSavedLevelAndTheMute() {
+        let state = AppVolumeService.settingVolume(1, for: "a", volumes: ["a": 0.5], muted: ["a"])
+
+        #expect(state.volumes.isEmpty)
+        #expect(state.muted.isEmpty)
+    }
+
     // MARK: - Persistence
 
     @Test func persistedVolumesAndMutesRoundTripAndSanitize() {

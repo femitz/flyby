@@ -1,17 +1,48 @@
 import AppKit
 import SwiftUI
 
+/// The pages of the panel. Each one knows the page it came from, so Back and Esc agree.
+enum PanelPage: Equatable {
+    case main
+    case preferences
+    /// The dock profile editor, below Preferences.
+    case dockProfiles
+    /// The app picker of one dock profile, below the editor.
+    case appPicker(profileID: UUID)
+
+    /// The page one level up, or nil on the main page, where Esc closes the panel.
+    var parent: PanelPage? {
+        switch self {
+        case .main: return nil
+        case .preferences: return .main
+        case .dockProfiles: return .preferences
+        case .appPicker: return .dockProfiles
+        }
+    }
+}
+
 /// UI state that outlives a single show/hide of the panel window.
 final class PanelState: ObservableObject {
-    @Published var showingPreferences = false
+    @Published var page = PanelPage.main
+    /// Whether the panel is on screen. The views stay alive while it is closed, so work done
+    /// on every refresh has to check this.
+    @Published var isVisible = false
+    /// The ring whose process drawer is open.
+    @Published var inspectedMetric: TopProcessMetric?
     /// Kept here, not in the view, so coming back from the profile editor lands on the same tab.
     @Published var preferencesTab = PreferencesTab.general
-    /// The dock profile editor, a page below Preferences.
-    @Published var showingDockProfiles = false
     /// Room between the status item and the bottom of the screen, set each time the panel opens.
     @Published var availableHeight: CGFloat = 800
     /// Called with the panel content's size whenever it changes; the controller resizes the window.
     var onSizeChange: ((CGSize) -> Void)?
+
+    /// Goes one page up. Returns false on the main page, where there is nowhere to go.
+    @discardableResult
+    func goBack() -> Bool {
+        guard let parent = page.parent else { return false }
+        page = parent
+        return true
+    }
 }
 
 /// The menu bar panel: header, telemetry rings, mixer and footer (see the "Painel na
@@ -20,29 +51,26 @@ struct PanelView: View {
     @ObservedObject var service: SystemMonitorService
     @ObservedObject var state: PanelState
     @ObservedObject private var settings = AppSettings.shared
-    @ObservedObject private var appVolume = AppVolumeService.shared
-    @ObservedObject private var output = OutputVolumeService.shared
     @ObservedObject private var updater = UpdateService.shared
-    @State private var inspectedMetric: TopProcessMetric?
-    @State private var topProcesses: [ProcessEntry] = []
-    @State private var loadingProcesses = false
-
-    private let maxVisibleMixerRows = 6
+    /// Nil until read, and again whenever nothing shows it, so old rows never reappear.
+    @State private var processes: ProcessSnapshot?
+    @State private var processRefresh: Task<Void, Never>?
 
     var body: some View {
         Group {
-            if state.showingDockProfiles {
-                DockProfilesView(onBack: { state.showingDockProfiles = false })
-            } else if state.showingPreferences {
+            switch state.page {
+            case .main:
+                mainContent
+            case .preferences:
                 PreferencesView(
                     service: service,
                     tab: $state.preferencesTab,
                     maxScrollHeight: state.availableHeight - 40 - 64 - 64,   // panel padding, header, tab bar
-                    onBack: { state.showingPreferences = false },
-                    onOpenDockProfiles: { state.showingDockProfiles = true }
+                    onBack: { state.goBack() },
+                    onOpenDockProfiles: { state.page = .dockProfiles }
                 )
-            } else {
-                mainContent
+            case .dockProfiles, .appPicker:
+                DockProfilesView(state: state)
             }
         }
         .padding(20)
@@ -51,6 +79,15 @@ struct PanelView: View {
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Brand.orbita, lineWidth: 1))
         .preferredColorScheme(.dark)
+        .onAppear { refreshProcesses() }
+        .onChange(of: needsProcesses) { needed in
+            if needed {
+                refreshProcesses()
+            } else {
+                processes = nil
+            }
+        }
+        .onReceive(service.didUpdate) { _ in refreshProcesses() }
         // Not a preference: on the macOS 27 SDK, onPreferenceChange at the root of this
         // hosting controller stopped firing after the first value, so Preferences never
         // got a taller window.
@@ -69,7 +106,7 @@ struct PanelView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     BrandLabel(L10n.telemetry)
                     telemetryRings
-                    if let metric = inspectedMetric {
+                    if let metric = openDrawer {
                         topProcessesDrawer(for: metric)
                     }
                 }
@@ -77,7 +114,7 @@ struct PanelView: View {
             }
 
             if settings.monitorAppVolume {
-                mixer
+                MixerView()
                 BrandDivider()
             }
 
@@ -108,6 +145,8 @@ struct PanelView: View {
                         .foregroundStyle(Brand.lua)
                 }
             }
+            .accessibilityElement(children: .combine)
+            .help(L10n.sinceBoot)
         }
     }
 
@@ -135,6 +174,7 @@ struct PanelView: View {
         let detail: String
         let fraction: Double
         let inspectable: TopProcessMetric?
+        var segments: Int? = nil
     }
 
     private var metrics: [Metric] {
@@ -178,9 +218,10 @@ struct PanelView: View {
             result.append(Metric(
                 id: "thermal", label: L10n.thermal,
                 value: service.thermalState.shortName,
-                detail: L10n.system,
-                fraction: service.thermalState.fraction,
-                inspectable: nil
+                detail: L10n.thermalMeaning(service.thermalState),
+                fraction: Double(service.thermalState.step) / Double(SystemThermalState.allCases.count),
+                inspectable: nil,
+                segments: SystemThermalState.allCases.count
             ))
         }
 
@@ -249,55 +290,78 @@ struct PanelView: View {
 
     @ViewBuilder
     private func ring(for metric: Metric) -> some View {
+        let selected = metric.inspectable.map { state.inspectedMetric == $0 }
         let content = TelemetryRing(
             fraction: metric.fraction,
             value: metric.value,
             label: metric.label,
-            detail: metric.detail
+            detail: metric.detail,
+            segments: metric.segments,
+            isExpanded: selected
         )
-        if let inspectable = metric.inspectable {
-            let selected = inspectedMetric == inspectable
+        .padding(.vertical, 4)
+
+        if let inspectable = metric.inspectable, let selected {
             Button {
                 toggleInspection(inspectable)
             } label: {
-                content
-                    .padding(.vertical, 4)
-                    .background(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(selected ? Brand.vacuo : Color.clear)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(selected ? Brand.orbita : Color.clear, lineWidth: 1)
-                    )
-                    .contentShape(Rectangle())
+                content.modifier(InspectableSurface(isSelected: selected))
             }
             .buttonStyle(.plain)
+            .help(inspectable == .cpu ? L10n.showTopCPU : L10n.showTopMemory)
             .accessibilityAddTraits(selected ? .isSelected : [])
         } else {
-            content.padding(.vertical, 4)
+            content
+        }
+    }
+
+    /// The box behind a clickable ring: filled when its drawer is open, fainter under the pointer.
+    private struct InspectableSurface: ViewModifier {
+        let isSelected: Bool
+        @State private var hovering = false
+
+        func body(content: Content) -> some View {
+            let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+            content
+                .background(shape.fill(Brand.vacuo.opacity(isSelected ? 1 : hovering ? 0.5 : 0)))
+                .overlay(shape.strokeBorder(Brand.orbita.opacity(isSelected ? 1 : hovering ? 0.7 : 0), lineWidth: 1))
+                .contentShape(Rectangle())
+                .onHover { hovering = $0 }
         }
     }
 
     private func toggleInspection(_ metric: TopProcessMetric) {
-        if inspectedMetric == metric {
-            inspectedMetric = nil
-            topProcesses = []
-            loadingProcesses = false
-            return
+        state.inspectedMetric = state.inspectedMetric == metric ? nil : metric
+    }
+
+    /// The metric whose process drawer shows: turning its monitor off takes the drawer along.
+    private var openDrawer: TopProcessMetric? {
+        switch state.inspectedMetric {
+        case .cpu: return settings.monitorCPU ? .cpu : nil
+        case .memory: return settings.monitorRAM ? .memory : nil
+        case nil: return nil
         }
-        inspectedMetric = metric
-        loadingProcesses = true
-        Task {
-            let result = await ProcessMonitor.topProcesses(for: metric, limit: 4)
-            guard inspectedMetric == metric else { return }
-            topProcesses = result
-            loadingProcesses = false
+    }
+
+    /// `ps` runs only while something on screen shows its result.
+    private var needsProcesses: Bool {
+        state.isVisible && state.page == .main
+            && (openDrawer != nil || service.signal.culpritMetric != nil)
+    }
+
+    private func refreshProcesses() {
+        guard needsProcesses else { return }
+        processRefresh?.cancel()   // so a slow older read never replaces a newer one
+        processRefresh = Task {
+            let result = await ProcessMonitor.snapshot()
+            guard !Task.isCancelled, needsProcesses else { return }
+            processes = result
         }
     }
 
     private func topProcessesDrawer(for metric: TopProcessMetric) -> some View {
         let locale = settings.language.locale
+        let rows = processes?[metric] ?? []
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 BrandLabel(metric == .cpu ? L10n.topCPU : L10n.topMemory)
@@ -316,17 +380,17 @@ struct PanelView: View {
                 .buttonStyle(.plain)
             }
 
-            if loadingProcesses && topProcesses.isEmpty {
+            if processes == nil {
                 Text(L10n.loadingProcesses)
                     .font(Brand.mono(11))
                     .foregroundStyle(Brand.poeira)
-            } else if topProcesses.isEmpty {
+            } else if rows.isEmpty {
                 Text(L10n.noActiveProcesses)
                     .font(Brand.mono(11))
                     .foregroundStyle(Brand.poeira)
             } else {
                 VStack(spacing: 5) {
-                    ForEach(topProcesses) { proc in
+                    ForEach(rows) { proc in
                         HStack(spacing: 8) {
                             Text(proc.name)
                                 .font(Brand.sans(12, .medium))
@@ -345,14 +409,6 @@ struct PanelView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Brand.vacuo))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Brand.orbita, lineWidth: 1))
-        .onReceive(service.didUpdate) { _ in
-            guard inspectedMetric == metric else { return }
-            Task {
-                let result = await ProcessMonitor.topProcesses(for: metric, limit: 4)
-                guard inspectedMetric == metric else { return }
-                topProcesses = result
-            }
-        }
     }
 
     private func formatProcessValue(_ proc: ProcessEntry, for metric: TopProcessMetric, locale: Locale) -> String {
@@ -365,141 +421,17 @@ struct PanelView: View {
         }
     }
 
-    // MARK: - Mixer
-
-    private var mixer: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                BrandLabel(L10n.mixer)
-                Spacer()
-                outputDeviceSelector
-            }
-            .padding(.bottom, 4)
-
-            if output.isAvailable {
-                MixerRow(
-                    initials: "Σ",
-                    name: L10n.mainOutput,
-                    volume: Binding(get: { output.volume }, set: { output.setVolume($0) }),
-                    range: 0...1,
-                    isMuted: output.isMuted,
-                    onToggleMute: { output.setMuted(!output.isMuted) }
-                )
-            }
-
-            if appVolume.isSupported {
-                let rows = appVolume.apps
-                if rows.isEmpty {
-                    Text(L10n.mixerEmpty)
-                        .font(Brand.sans(12))
-                        .foregroundStyle(Brand.poeira)
-                        .padding(.top, 4)
-                } else if rows.count > maxVisibleMixerRows {
-                    ScrollView { appRows(rows) }
-                        .frame(height: CGFloat(maxVisibleMixerRows) * 50)
-                } else {
-                    appRows(rows)
-                }
-            } else {
-                Text(L10n.mixerUnsupported)
-                    .font(Brand.sans(12))
-                    .foregroundStyle(Brand.poeira)
-                    .padding(.top, 4)
-            }
-
-            if let error = appVolume.error {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(L10n.appVolumeError(error))
-                        .font(Brand.sans(11))
-                        .foregroundStyle(Brand.ignicao)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Button(L10n.openSettings) { appVolume.openAudioCaptureSettings() }
-                        .buttonStyle(.plain)
-                        .font(Brand.sans(12, .medium))
-                        .foregroundStyle(Brand.lua)
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: 28)
-                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Brand.orbita, lineWidth: 1))
-                }
-                .padding(.top, 4)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var outputDeviceSelector: some View {
-        let title = output.deviceName ?? L10n.audioOutput
-        if output.outputDevices.count > 1 {
-            Menu {
-                ForEach(output.outputDevices) { device in
-                    Button {
-                        output.selectOutputDevice(device.id)
-                    } label: {
-                        if device.id == output.currentDeviceID {
-                            Label(device.name, systemImage: "checkmark")
-                        } else {
-                            Text(device.name)
-                        }
-                    }
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    Text(title)
-                        .font(Brand.sans(12))
-                        .foregroundStyle(Brand.poeira)
-                        .lineLimit(1)
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(Brand.poeira)
-                }
-            }
-            .menuStyle(.borderlessButton)
-            .fixedSize(horizontal: true, vertical: false)
-            .accessibilityLabel("\(L10n.selectAudioOutput): \(title)")
-        } else {
-            Text(title)
-                .font(Brand.sans(12))
-                .foregroundStyle(Brand.poeira)
-                .lineLimit(1)
-        }
-    }
-
-    private func appRows(_ apps: [AudioApp]) -> some View {
-        VStack(spacing: 6) {
-            ForEach(apps) { app in
-                MixerRow(
-                    initials: Self.initials(for: app.name),
-                    name: app.name,
-                    volume: Binding(
-                        get: { appVolume.volume(for: app.id) },
-                        set: { appVolume.setVolume($0, for: app.id) }
-                    ),
-                    range: 0...appVolume.activeMaxVolume,
-                    isMuted: appVolume.isMuted(app.id),
-                    onToggleMute: { appVolume.setMuted(!appVolume.isMuted(app.id), for: app.id) }
-                )
-            }
-        }
-    }
-
-    private static func initials(for name: String) -> String {
-        let word = name.split(separator: " ").last.map(String.init) ?? name
-        return String(word.prefix(2)).capitalized
-    }
-
     // MARK: - Footer
 
     private var footer: some View {
         HStack(spacing: 8) {
-            Text(L10n.steadySignal(interval: Int(service.refreshInterval)))
-                .font(Brand.mono(11))
-                .foregroundStyle(Brand.poeira)
+            signalReadout
 
             Spacer()
 
             HStack(spacing: 4) {
                 Button {
-                    state.showingPreferences = true
+                    state.page = .preferences
                 } label: {
                     HStack(spacing: 6) {
                         Text(L10n.preferences)
@@ -514,58 +446,57 @@ struct PanelView: View {
             .buttonStyle(BrandButtonStyle())
         }
     }
-}
 
-/// One mixer line: initials tile, name + value, slider and a mute button.
-struct MixerRow: View {
-    let initials: String
-    let name: String
-    @Binding var volume: Double
-    let range: ClosedRange<Double>
-    let isMuted: Bool
-    let onToggleMute: () -> Void
-
-    /// Not read, but observing it redraws the row (its texts) when the language changes.
-    @ObservedObject private var settings = AppSettings.shared
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Text(initials)
-                .font(Brand.mono(12, .medium))
-                .foregroundStyle(Brand.lua)
-                .frame(width: 32, height: 32)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Brand.orbita))
-
-            VStack(spacing: 8) {
-                HStack(spacing: 8) {
-                    Text(name)
-                        .font(Brand.sans(13, .medium))
+    /// The verdict beside the footer buttons: one quiet line when all is well, else a headline
+    /// and what is behind it.
+    @ViewBuilder
+    private var signalReadout: some View {
+        let signal = service.signal
+        if signal == .steady {
+            Text(L10n.steadySignal(interval: Int(service.refreshInterval)))
+                .font(Brand.mono(11))
+                .foregroundStyle(Brand.poeira)
+        } else {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Circle().fill(Brand.ignicao).frame(width: 6, height: 6)
+                    Text(L10n.signalHeadline(signal))
                         .foregroundStyle(Brand.lua)
                         .lineLimit(1)
-                    Spacer()
-                    Text(isMuted ? L10n.muted : "\(Int(volume * 100))%")
-                        .font(Brand.mono(12))
-                        .foregroundStyle(Brand.textSoft)
                 }
-                BrandSlider(
-                    value: $volume,
-                    range: range,
-                    fill: isMuted ? Brand.muted : Brand.ignicao,
-                    accessibilityName: L10n.volume(of: name)
-                )
+                signalDetail(signal)
+                    .foregroundStyle(Brand.poeira)
+                    .lineLimit(1)
+                    .padding(.leading, 12)   // in line with the headline, past the dot
             }
-
-            Button(action: onToggleMute) {
-                Image(systemName: isMuted ? "speaker.slash" : "speaker.wave.2")
-                    .font(.system(size: 15, weight: .regular))
-                    .foregroundStyle(isMuted ? Brand.poeira : Brand.lua)
-                    .frame(width: 20, height: 20)
-            }
-            .buttonStyle(BrandButtonStyle())
-            .padding(.horizontal, -14)
-            .accessibilityLabel(isMuted ? L10n.unmute(name) : L10n.mute(name))
+            .font(Brand.mono(11))
+            .accessibilityElement(children: .combine)
         }
-        .opacity(isMuted ? 0.6 : 1)
+    }
+
+    @ViewBuilder
+    private func signalDetail(_ signal: SystemSignal) -> some View {
+        let locale = settings.language.locale
+        switch signal {
+        case .steady:
+            EmptyView()
+        case .thermal(let thermal):
+            Text(L10n.thermalMeaning(thermal))
+        case .memory, .cpu:
+            if let metric = signal.culpritMetric, let top = processes?[metric].first {
+                // The name gives way first, so the number is never the part cut off.
+                HStack(spacing: 0) {
+                    Text(top.name)
+                    Text(" · \(formatProcessValue(top, for: metric, locale: locale))")
+                        .fixedSize()
+                }
+            } else {
+                Text(verbatim: " ")   // holds the line until the process list arrives
+            }
+        case .disk:
+            Text(L10n.diskFree(DiskInfo.formatStorage(service.diskFreeBytes, locale: locale)))
+        case .battery:
+            Text("\(Int((service.battery.chargePercent * 100).rounded()))%")
+        }
     }
 }
-

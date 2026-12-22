@@ -28,7 +28,7 @@ import Testing
             #expect(L10n.permissionName(.accessibility) == "Acessibilidade")
             #expect(L10n.permissionName(.audioCapture) == "Áudio do sistema")
             #expect(L10n.permissionState(.granted) == "Permitido")
-            #expect(L10n.permissionState(.denied) == "Pendente")
+            #expect(L10n.permissionState(.denied) == "Bloqueado")
             #expect(L10n.permissionState(.onDemand) == "Sob demanda")
         }
         Language.$override.withValue(.en) {
@@ -38,6 +38,14 @@ import Testing
             #expect(L10n.permissionState(.granted) == "Allowed")
             #expect(L10n.permissionState(.denied) == "Blocked")
             #expect(L10n.permissionState(.onDemand) == "On demand")
+        }
+    }
+
+    @Test func everyPermissionSaysWhatItIsForInBothLanguages() {
+        for permission in FlybyPermission.allCases {
+            let portuguese = Language.$override.withValue(.ptBR) { L10n.permissionPurpose(permission) }
+            let english = Language.$override.withValue(.en) { L10n.permissionPurpose(permission) }
+            #expect(!portuguese.isEmpty && !english.isEmpty && portuguese != english)
         }
     }
 }

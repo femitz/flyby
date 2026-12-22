@@ -56,9 +56,18 @@ drawn in a 120×120 box). The dot at the start of the trail is the accent.
 - Panel: 380pt wide, Casco surface, 1px Órbita border, 16pt radius, 20pt padding, 20pt between sections,
   1px Órbita dividers between sections.
 - **Telemetry ring** (`TelemetryRing`): 88pt, 5pt track in Órbita, Lua arc with round caps, 10pt Ignição dot at the
-  tip, mono value inside, label (13pt medium) and mono detail (11pt Poeira) below.
-- **Mixer row** (`MixerRow`): 32pt Órbita tile with initials, name + mono value, 4pt slider with Ignição fill and a
-  14pt Lua thumb, 44pt mute button. Muted rows drop to 60% opacity, fill `#4A5266`, value reads "mudo".
+  tip, mono value inside, label (13pt medium) and mono detail (11pt Poeira) below. A state with fixed steps
+  (thermal) cuts the track into that many segments with gaps, lit in Lua up to the current one. A ring that opens
+  something shows a small Poeira chevron beside its label (up when open), a tooltip and a hover fill quieter than
+  the selected one (Vácuo, 1px Órbita).
+- **Mixer row** (`MixerRow`): the app's own icon at 32pt (an Órbita tile with initials when the app has no known
+  path, and with Σ for the main output), name + mono value, a 6pt Ignição dot after the name while the app is
+  playing and not muted, 4pt slider with Ignição fill and a 14pt Lua thumb, 44pt mute button. Scrolling over a
+  slider changes it (up or right is louder; only sideways when the app list itself scrolls) and a double click
+  resets an app, never the main output, to 100%. Muted rows drop to 60% opacity, fill `#4A5266`, value reads
+  "mudo".
+- **Footer signal**: one Poeira line while all is well ("Sinal estável · 5 s"); otherwise a Lua headline after a 6pt
+  Ignição dot, with a Poeira line below that names the cause.
 - **Buttons** (`BrandButtonStyle`): text only, 44pt minimum hit target, Órbita fill on hover.
 - Toggles use the system switch tinted Ignição.
 

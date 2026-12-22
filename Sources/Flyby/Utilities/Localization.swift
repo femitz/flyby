@@ -54,6 +54,9 @@ enum L10n {
 
     static var telemetry: String { tr("Telemetria", "Telemetry") }
     static var missionTime: String { tr("Tempo de missão", "Mission time") }
+    static var sinceBoot: String { tr("Desde a última inicialização do Mac", "Since the Mac last started") }
+    static var showTopCPU: String { tr("Ver o que mais usa CPU", "See what's using the most CPU") }
+    static var showTopMemory: String { tr("Ver o que mais usa memória", "See what's using the most memory") }
     static var cores: String { tr("núcleos", "cores") }
     static var memory: String { tr("Memória", "Memory") }
     static var disk: String { tr("Disco", "Disk") }
@@ -78,10 +81,29 @@ enum L10n {
     static var mixerEmpty: String { tr("Toque áudio em um app e ele aparece aqui.", "Play audio in an app and it shows up here.") }
     static var mixerUnsupported: String { tr("O volume por app exige macOS 14.2 ou mais recente.", "Per-app volume needs macOS 14.2 or later.") }
     static var muted: String { tr("mudo", "muted") }
+    static var scrollToAdjust: String { tr("Role para ajustar", "Scroll to adjust") }
+    static var scrollOrReset: String {
+        tr("Role para ajustar. Clique duas vezes para voltar a 100%.", "Scroll to adjust. Double-click to reset to 100%.")
+    }
+    static var sidewaysScrollOrReset: String {
+        tr("Role para o lado para ajustar. Clique duas vezes para voltar a 100%.",
+           "Scroll sideways to adjust. Double-click to reset to 100%.")
+    }
+    static var playingNow: String { tr("Tocando agora", "Playing now") }
     static func volume(of name: String) -> String { tr("Volume de \(name)", "\(name) volume") }
     static func unmute(_ name: String) -> String { tr("Ativar som de \(name)", "Unmute \(name)") }
     static func mute(_ name: String) -> String { tr("Silenciar \(name)", "Mute \(name)") }
     static func steadySignal(interval: Int) -> String { tr("Sinal estável · \(interval) s", "Signal steady · \(interval) s") }
+    static func signalHeadline(_ signal: SystemSignal) -> String {
+        switch signal {
+        case .steady: return tr("Sinal estável", "Signal steady")
+        case .thermal: return tr("Mac quente", "Mac hot")
+        case .memory: return tr("Memória alta", "Memory high")
+        case .cpu: return tr("CPU alta", "CPU high")
+        case .disk: return tr("Disco quase cheio", "Disk almost full")
+        case .battery: return tr("Bateria baixa", "Battery low")
+        }
+    }
     static var preferences: String { tr("Preferências", "Preferences") }
     static var updateAvailable: String { tr("Atualização disponível", "Update available") }
 
@@ -91,6 +113,16 @@ enum L10n {
         case .fair: return tr("Morno", "Warm")
         case .serious: return tr("Quente", "Hot")
         case .critical: return tr("Crítico", "Critical")
+        }
+    }
+
+    /// What a thermal state does to the Mac's speed.
+    static func thermalMeaning(_ state: SystemThermalState) -> String {
+        switch state {
+        case .nominal: return tr("Ritmo total", "Full speed")
+        case .fair: return tr("Aquecendo", "Warming up")
+        case .serious: return tr("Mais lento", "Slowed down")
+        case .critical: return tr("Muito lento", "Throttled")
         }
     }
 
@@ -208,10 +240,23 @@ enum L10n {
         case .automationFinder: return tr("Automação (Finder)", "Automation (Finder)")
         }
     }
+    /// What Flyby does with the permission.
+    static func permissionPurpose(_ permission: FlybyPermission) -> String {
+        switch permission {
+        case .accessibility: return tr("Para inverter a rolagem", "To reverse scrolling")
+        case .audioCapture: return tr("Para o volume por app", "For per-app volume")
+        case .downloads: return tr("Para mostrar downloads no Dock", "To show downloads in the Dock")
+        case .automationFinder: return tr("Para esvaziar a Lixeira", "To empty the Trash")
+        }
+    }
+    static var permissionOnDemandNote: String {
+        tr("Sob demanda: se ainda não foi permitido, o macOS pergunta quando você usar o recurso.",
+           "On demand: if not allowed yet, macOS asks when you use the feature.")
+    }
     static func permissionState(_ state: PermissionState) -> String {
         switch state {
         case .granted: return tr("Permitido", "Allowed")
-        case .denied: return tr("Pendente", "Blocked")
+        case .denied: return tr("Bloqueado", "Blocked")
         case .onDemand: return tr("Sob demanda", "On demand")
         }
     }

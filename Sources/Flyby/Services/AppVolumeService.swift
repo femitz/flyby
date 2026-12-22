@@ -11,6 +11,8 @@ struct AudioApp: Identifiable, Equatable {
     let name: String
     let processObjectIDs: [AudioObjectID]
     let isPlaying: Bool
+    /// Where the app lives on disk, for its icon.
+    var bundlePath: String? = nil
 }
 
 /// Why a tap could not be created. Kept as data, not text, so the message follows the
@@ -171,8 +173,9 @@ final class AppVolumeService: ObservableObject {
 
     func setVolume(_ value: Double, for appID: String) {
         guard isSupported else { return }
-        let clamped = min(max(value, 0), activeMaxVolume)
-        volumes[appID] = abs(clamped - 1.0) < 0.01 ? nil : clamped
+        (volumes, muted) = Self.settingVolume(
+            value, for: appID, volumes: volumes, muted: muted, maxVolume: activeMaxVolume
+        )
         failedTapAppIDs.remove(appID)
         persist()
         applyGain(for: appID)
@@ -184,6 +187,23 @@ final class AppVolumeService: ObservableObject {
         failedTapAppIDs.remove(appID)
         persist()
         applyGain(for: appID)
+    }
+
+    /// The saved state after the user moves an app's slider. Anything above zero unmutes,
+    /// as for the main output, and 100% needs no saved level.
+    nonisolated static func settingVolume(
+        _ value: Double,
+        for appID: String,
+        volumes: [String: Double],
+        muted: Set<String>,
+        maxVolume: Double = standardMaxVolume
+    ) -> (volumes: [String: Double], muted: Set<String>) {
+        var volumes = volumes
+        var muted = muted
+        let clamped = min(max(value, 0), maxVolume)
+        volumes[appID] = abs(clamped - 1.0) < 0.01 ? nil : clamped
+        if clamped > 0 { muted.remove(appID) }
+        return (volumes, muted)
     }
 
     /// Replaces saved per-app volumes and mutes (e.g. from an imported backup) and reconciles taps.
@@ -318,7 +338,7 @@ final class AppVolumeService: ObservableObject {
         for app in previousApps where discoveredByID[app.id] == nil {
             let isAdjusted = volumes[app.id] != nil || muted.contains(app.id)
             guard isAdjusted, runningBundleIDs.contains(app.id) else { continue }
-            merged.append(AudioApp(id: app.id, name: app.name, processObjectIDs: [], isPlaying: false))
+            merged.append(AudioApp(id: app.id, name: app.name, processObjectIDs: [], isPlaying: false, bundlePath: app.bundlePath))
         }
         let visibleApps = merged.sorted {
             ($0.isPlaying ? 0 : 1, $0.name.lowercased()) < ($1.isPlaying ? 0 : 1, $1.name.lowercased())
@@ -417,7 +437,9 @@ final class AppVolumeService: ObservableObject {
                 id: bundleID,
                 name: entry.app.localizedName ?? bundleID,
                 processObjectIDs: entry.objects,
-                isPlaying: entry.playing
+                isPlaying: entry.playing,
+                // Safari's /Applications entry is a symlink, whose icon has an alias badge.
+                bundlePath: entry.app.bundleURL?.resolvingSymlinksInPath().path
             )
         }
     }

@@ -132,47 +132,86 @@ struct BrandButtonStyle: ButtonStyle {
     }
 }
 
-/// Circular gauge: thin track, a moon-coloured arc and an accent dot at its tip.
+/// Circular gauge: thin track, a moon-coloured arc and an accent dot at its tip. With
+/// `segments` the circle is cut into that many steps and lit a whole step at a time.
 struct TelemetryRing: View {
     let fraction: Double
     let value: String
     let label: String
     let detail: String
+    var segments: Int? = nil
+    /// Nil for a ring that opens nothing; otherwise whether what it opens is showing.
+    var isExpanded: Bool? = nil
 
     private let radius: CGFloat = 34
 
+    /// One arc of the gauge, in turns clockwise from 12 o'clock.
+    struct Arc: Equatable {
+        let start: Double
+        let end: Double
+        let isLit: Bool
+    }
+
+    /// The arcs of a segmented gauge: `count` equal steps with a gap between neighbours.
+    nonisolated static func arcs(segments count: Int, fraction: Double) -> [Arc] {
+        let gap = 0.05   // wide enough to stay open between two round caps
+        let lit = Int((min(max(fraction, 0), 1) * Double(count)).rounded())
+        return (0..<count).map { index in
+            Arc(
+                start: Double(index) / Double(count) + gap / 2,
+                end: Double(index + 1) / Double(count) - gap / 2,
+                isLit: index < lit
+            )
+        }
+    }
+
     var body: some View {
         let clamped = min(max(fraction, 0), 1)
+        let arcs = segments.map { Self.arcs(segments: $0, fraction: clamped) }
+        let tip = arcs.map { $0.last(where: \.isLit)?.end ?? 0 } ?? clamped
         VStack(spacing: 8) {
             ZStack {
-                Circle()
-                    .stroke(Brand.orbita, lineWidth: 5)
-                    .frame(width: radius * 2, height: radius * 2)
+                if let arcs {
+                    ForEach(arcs.indices, id: \.self) { index in
+                        stroke(from: arcs[index].start, to: arcs[index].end,
+                               color: arcs[index].isLit ? Brand.lua : Brand.orbita)
+                    }
+                } else {
+                    Circle()
+                        .stroke(Brand.orbita, lineWidth: 5)
+                        .frame(width: radius * 2, height: radius * 2)
 
-                Circle()
-                    .trim(from: 0, to: clamped)
-                    .stroke(Brand.lua, style: StrokeStyle(lineWidth: 5, lineCap: .round))
-                    .frame(width: radius * 2, height: radius * 2)
-                    .rotationEffect(.degrees(-90))
+                    stroke(from: 0, to: clamped, color: Brand.lua)
+                }
 
                 Circle()
                     .fill(Brand.ignicao)
                     .frame(width: 10, height: 10)
                     .offset(
-                        x: radius * CGFloat(cos(-Double.pi / 2 + clamped * 2 * .pi)),
-                        y: radius * CGFloat(sin(-Double.pi / 2 + clamped * 2 * .pi))
+                        x: radius * CGFloat(cos(-Double.pi / 2 + tip * 2 * .pi)),
+                        y: radius * CGFloat(sin(-Double.pi / 2 + tip * 2 * .pi))
                     )
 
                 Text(value)
                     .font(Brand.mono(17, .medium))
-                    .minimumScaleFactor(0.7)
+                    .minimumScaleFactor(0.6)   // "Crítico" and "Critical" need it
                     .lineLimit(1)
-                    .frame(width: 58)
+                    .frame(width: 50)
             }
             .frame(width: 88, height: 88)
 
             VStack(spacing: 2) {
-                Text(label).font(Brand.sans(13, .medium))
+                Text(label)
+                    .font(Brand.sans(13, .medium))
+                    // An overlay, so the label stays centred like the ones without it.
+                    .overlay(alignment: .trailing) {
+                        if let isExpanded {
+                            Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                                .font(.system(size: 8, weight: .bold))
+                                .foregroundStyle(Brand.poeira)
+                                .offset(x: 12)
+                        }
+                    }
                 Text(detail)
                     .font(Brand.mono(11))
                     .foregroundStyle(Brand.poeira)
@@ -185,6 +224,14 @@ struct TelemetryRing: View {
         .accessibilityLabel(label)
         .accessibilityValue("\(value), \(detail)")
     }
+
+    private func stroke(from start: Double, to end: Double, color: Color) -> some View {
+        Circle()
+            .trim(from: start, to: end)
+            .stroke(color, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+            .frame(width: radius * 2, height: radius * 2)
+            .rotationEffect(.degrees(-90))
+    }
 }
 
 /// 4pt track with an accent fill and a 14pt moon-coloured thumb.
@@ -194,6 +241,10 @@ struct BrandSlider: View {
     var fill: Color = Brand.ignicao
     var accessibilityName: String = ""
     var accessibilityValueText: String? = nil
+    /// Where a double click puts the value; nil leaves double click alone.
+    var resetValue: Double? = nil
+    /// Which scroll gestures over the track change the value; nil takes none.
+    var scrolling: SliderScrolling? = nil
 
     var body: some View {
         GeometryReader { geo in
@@ -218,11 +269,24 @@ struct BrandSlider: View {
                     value = range.lowerBound + ratio * span
                 }
             )
+            // Runs after the drag above has taken the second click's position. SwiftUI counts two
+            // quick clicks anywhere on the track; AppKit's count also wants them in one place,
+            // so choosing two levels in a row never jumps to the reset value.
+            .simultaneousGesture(
+                TapGesture(count: 2).onEnded {
+                    if let resetValue, NSApp.currentEvent?.clickCount == 2 { value = resetValue }
+                }
+            )
         }
         .frame(height: 20)
+        .background {
+            if let scrolling {
+                SliderScrollMonitor(value: $value, range: range, scrolling: scrolling)
+            }
+        }
         .accessibilityElement()
         .accessibilityLabel(accessibilityName)
-        .accessibilityValue(accessibilityValueText ?? "\(Int(value * 100)) %")
+        .accessibilityValue(accessibilityValueText ?? "\(Int((value * 100).rounded())) %")
         .accessibilityAdjustableAction { direction in
             let step = (range.upperBound - range.lowerBound) / 20
             switch direction {

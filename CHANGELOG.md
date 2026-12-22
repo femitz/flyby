@@ -6,6 +6,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-22
+
+### Added
+- The panel footer names the most serious problem among the enabled monitors (heat, memory pressure, low battery, a nearly full disk or sustained high CPU) and, for memory and CPU, the app behind it. It used to say "Signal steady" no matter what (#14).
+- Scroll over a mixer slider to change it, and double-click an app's slider to reset it to 100% (#14).
+- A dot marks the apps that are playing audio right now (#14).
+- Each permission in `Preferences > Permissions` says what it is for (#14).
+- A tooltip explains mission time (#14).
+
+### Changed
+- The mixer shows each app's icon instead of two initials (#14).
+- The CPU and Memory rings show that they open the process list, with a chevron, a tooltip and a hover highlight (#14).
+- The thermal ring has four segments, one per state, and says what the state means for the Mac's speed (#14).
+- `Esc` goes one page up instead of closing the panel from any page (#14).
+- `Preferences > Dock` shows its options only while the Flyby Dock is on, starting with Profiles (#14).
+
+### Fixed
+- Moving the slider of a muted app unmutes it (#14).
+- The process list no longer runs `ps` in the background after the panel closes (#14).
+
 ## [1.8.0] - 2026-12-22
 
 ### Changed
@@ -92,7 +112,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Added
 - Initial release of Flyby for Apple Silicon macOS: CPU, RAM, and thermal state monitoring, Core Audio per-app volume mixer, profile-based Flyby Dock, independent mouse/trackpad scroll direction reverser, and GitHub Releases updater.
 
-[Unreleased]: https://github.com/femitz/flyby/compare/v1.8.0...HEAD
+[Unreleased]: https://github.com/femitz/flyby/compare/v1.9.0...HEAD
+[1.9.0]: https://github.com/femitz/flyby/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/femitz/flyby/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/femitz/flyby/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/femitz/flyby/compare/v1.5.0...v1.6.0
