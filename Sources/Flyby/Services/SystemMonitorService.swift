@@ -17,6 +17,9 @@ final class SystemMonitorService: ObservableObject {
     @Published var thermalState: SystemThermalState = .nominal
     @Published var battery: BatteryInfo = .unavailable
     @Published var network: NetworkInfo = .zero
+    @Published var memoryPressure: MemoryPressure = .normal
+    /// How many CPU samples in a row have been high.
+    @Published var highCPUSamples = 0
 
     @Published private(set) var refreshInterval: Double
 
@@ -98,6 +101,23 @@ final class SystemMonitorService: ObservableObject {
         apply(Self.gatherMetrics(makeMetricsRequest()))
     }
 
+    /// The footer's verdict on the current readings.
+    var signal: SystemSignal {
+        let settings = AppSettings.shared
+        return SystemSignal.evaluate(SystemSignal.Reading(
+            monitorThermal: settings.monitorThermal,
+            thermal: thermalState,
+            monitorRAM: settings.monitorRAM,
+            memoryPressure: memoryPressure,
+            monitorCPU: settings.monitorCPU,
+            highCPUSamples: highCPUSamples,
+            monitorDisk: settings.monitorDisk,
+            disk: DiskInfo(totalBytes: diskTotalBytes, freeBytes: diskFreeBytes),
+            monitorBattery: settings.monitorBattery,
+            battery: battery
+        ))
+    }
+
     private func makeMetricsRequest() -> MetricsRequest {
         let settings = AppSettings.shared
         return MetricsRequest(
@@ -116,6 +136,10 @@ final class SystemMonitorService: ObservableObject {
         previousCPUInfo = result.nextCPUInfo
         previousNetwork = result.nextNetwork
         cpuUsage = result.cpu
+        highCPUSamples = SystemSignal.highCPUSamples(
+            after: highCPUSamples, monitoring: AppSettings.shared.monitorCPU, usage: result.cpu
+        )
+        memoryPressure = result.memoryPressure
         ramUsage = result.ram.usagePercent
         ramUsedGB = result.ram.usedGB
         ramTotalGB = result.ram.totalGB
@@ -143,6 +167,7 @@ final class SystemMonitorService: ObservableObject {
         let cpu: Double
         let nextCPUInfo: host_cpu_load_info?
         let ram: RAMInfo
+        let memoryPressure: MemoryPressure
         let disk: DiskInfo
         let thermal: SystemThermalState
         let battery: BatteryInfo
@@ -159,6 +184,7 @@ final class SystemMonitorService: ObservableObject {
         }
 
         let ram = request.monitorRAM ? getRAMMetrics() : RAMInfo(totalGB: 0, usedGB: 0, freeGB: 0)
+        let memoryPressure = request.monitorRAM ? MemoryPressure.current() : .normal
         let disk = request.monitorDisk ? getDiskMetrics() : DiskInfo(totalBytes: 0, freeBytes: 0)
         let thermal = request.monitorThermal ? getThermalState() : .nominal
         let battery = request.monitorBattery ? getBatteryMetrics() : .unavailable
@@ -170,6 +196,7 @@ final class SystemMonitorService: ObservableObject {
             cpu: cpu,
             nextCPUInfo: nextCPUInfo,
             ram: ram,
+            memoryPressure: memoryPressure,
             disk: disk,
             thermal: thermal,
             battery: battery,

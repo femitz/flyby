@@ -335,7 +335,8 @@ struct PanelView: View {
 
     /// `ps` runs only while something on screen shows its result.
     private var needsProcesses: Bool {
-        state.isVisible && state.page == .main && state.inspectedMetric != nil
+        state.isVisible && state.page == .main
+            && (state.inspectedMetric != nil || service.signal.culpritMetric != nil)
     }
 
     private func refreshProcesses() {
@@ -413,9 +414,7 @@ struct PanelView: View {
 
     private var footer: some View {
         HStack(spacing: 8) {
-            Text(L10n.steadySignal(interval: Int(service.refreshInterval)))
-                .font(Brand.mono(11))
-                .foregroundStyle(Brand.poeira)
+            signalReadout
 
             Spacer()
 
@@ -434,6 +433,59 @@ struct PanelView: View {
                 Button(L10n.quit) { NSApp.terminate(nil) }
             }
             .buttonStyle(BrandButtonStyle())
+        }
+    }
+
+    /// The verdict beside the footer buttons: one quiet line when all is well, else a headline
+    /// and what is behind it.
+    @ViewBuilder
+    private var signalReadout: some View {
+        let signal = service.signal
+        if signal == .steady {
+            Text(L10n.steadySignal(interval: Int(service.refreshInterval)))
+                .font(Brand.mono(11))
+                .foregroundStyle(Brand.poeira)
+        } else {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Circle().fill(Brand.ignicao).frame(width: 6, height: 6)
+                    Text(L10n.signalHeadline(signal))
+                        .foregroundStyle(Brand.lua)
+                        .lineLimit(1)
+                }
+                signalDetail(signal)
+                    .foregroundStyle(Brand.poeira)
+                    .lineLimit(1)
+                    .padding(.leading, 12)   // in line with the headline, past the dot
+            }
+            .font(Brand.mono(11))
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    @ViewBuilder
+    private func signalDetail(_ signal: SystemSignal) -> some View {
+        let locale = settings.language.locale
+        switch signal {
+        case .steady:
+            EmptyView()
+        case .thermal(let thermal):
+            Text(L10n.thermalName(thermal))
+        case .memory, .cpu:
+            if let metric = signal.culpritMetric, let top = processes?[metric].first {
+                // The name gives way first, so the number is never the part cut off.
+                HStack(spacing: 0) {
+                    Text(top.name)
+                    Text(" · \(formatProcessValue(top, for: metric, locale: locale))")
+                        .fixedSize()
+                }
+            } else {
+                Text(verbatim: " ")   // holds the line until the process list arrives
+            }
+        case .disk:
+            Text(L10n.diskFree(DiskInfo.formatStorage(service.diskFreeBytes, locale: locale)))
+        case .battery:
+            Text("\(Int((service.battery.chargePercent * 100).rounded()))%")
         }
     }
 }

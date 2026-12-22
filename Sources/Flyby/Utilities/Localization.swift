@@ -85,6 +85,16 @@ enum L10n {
     static func unmute(_ name: String) -> String { tr("Ativar som de \(name)", "Unmute \(name)") }
     static func mute(_ name: String) -> String { tr("Silenciar \(name)", "Mute \(name)") }
     static func steadySignal(interval: Int) -> String { tr("Sinal estável · \(interval) s", "Signal steady · \(interval) s") }
+    static func signalHeadline(_ signal: SystemSignal) -> String {
+        switch signal {
+        case .steady: return tr("Sinal estável", "Signal steady")
+        case .thermal: return tr("Mac quente", "Mac hot")
+        case .memory: return tr("Memória alta", "Memory high")
+        case .cpu: return tr("CPU alta", "CPU high")
+        case .disk: return tr("Disco quase cheio", "Disk almost full")
+        case .battery: return tr("Bateria baixa", "Battery low")
+        }
+    }
     static var preferences: String { tr("Preferências", "Preferences") }
     static var updateAvailable: String { tr("Atualização disponível", "Update available") }
 
