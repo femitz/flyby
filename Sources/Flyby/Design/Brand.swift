@@ -241,6 +241,10 @@ struct BrandSlider: View {
     var fill: Color = Brand.ignicao
     var accessibilityName: String = ""
     var accessibilityValueText: String? = nil
+    /// Where a double click puts the value; nil leaves double click alone.
+    var resetValue: Double? = nil
+    /// Which scroll gestures over the track change the value; nil takes none.
+    var scrolling: SliderScrolling? = nil
 
     var body: some View {
         GeometryReader { geo in
@@ -265,8 +269,19 @@ struct BrandSlider: View {
                     value = range.lowerBound + ratio * span
                 }
             )
+            // Runs after the drag above has taken the second click's position.
+            .simultaneousGesture(
+                TapGesture(count: 2).onEnded {
+                    if let resetValue { value = resetValue }
+                }
+            )
         }
         .frame(height: 20)
+        .background {
+            if let scrolling {
+                SliderScrollMonitor(value: $value, range: range, scrolling: scrolling)
+            }
+        }
         .accessibilityElement()
         .accessibilityLabel(accessibilityName)
         .accessibilityValue(accessibilityValueText ?? "\(Int(value * 100)) %")

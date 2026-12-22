@@ -25,7 +25,8 @@ struct MixerView: View {
                     volume: Binding(get: { output.volume }, set: { output.setVolume($0) }),
                     range: 0...1,
                     isMuted: output.isMuted,
-                    onToggleMute: { output.setMuted(!output.isMuted) }
+                    onToggleMute: { output.setMuted(!output.isMuted) },
+                    sliderHelp: L10n.scrollToAdjust
                 )
             }
 
@@ -37,10 +38,10 @@ struct MixerView: View {
                         .foregroundStyle(Brand.poeira)
                         .padding(.top, 4)
                 } else if rows.count > maxVisibleMixerRows {
-                    ScrollView { appRows(rows) }
+                    ScrollView { appRows(rows, scrolling: .horizontalOnly) }
                         .frame(height: CGFloat(maxVisibleMixerRows) * 50)
                 } else {
-                    appRows(rows)
+                    appRows(rows, scrolling: .anyDirection)
                 }
             } else {
                 Text(L10n.mixerUnsupported)
@@ -106,7 +107,7 @@ struct MixerView: View {
         }
     }
 
-    private func appRows(_ apps: [AudioApp]) -> some View {
+    private func appRows(_ apps: [AudioApp], scrolling: SliderScrolling) -> some View {
         VStack(spacing: 6) {
             ForEach(apps) { app in
                 MixerRow(
@@ -120,7 +121,10 @@ struct MixerView: View {
                     ),
                     range: 0...appVolume.activeMaxVolume,
                     isMuted: appVolume.isMuted(app.id),
-                    onToggleMute: { appVolume.setMuted(!appVolume.isMuted(app.id), for: app.id) }
+                    onToggleMute: { appVolume.setMuted(!appVolume.isMuted(app.id), for: app.id) },
+                    resetValue: 1,
+                    scrolling: scrolling,
+                    sliderHelp: scrolling == .horizontalOnly ? L10n.sidewaysScrollOrReset : L10n.scrollOrReset
                 )
             }
         }
@@ -147,6 +151,9 @@ struct MixerRow: View {
     let range: ClosedRange<Double>
     let isMuted: Bool
     let onToggleMute: () -> Void
+    var resetValue: Double? = nil
+    var scrolling: SliderScrolling = .anyDirection
+    var sliderHelp = ""
 
     /// Not read, but observing it redraws the row (its texts) when the language changes.
     @ObservedObject private var settings = AppSettings.shared
@@ -172,7 +179,7 @@ struct MixerRow: View {
                             .accessibilityHidden(!showsPlaying)
                     }
                     Spacer()
-                    Text(isMuted ? L10n.muted : "\(Int(volume * 100))%")
+                    Text(isMuted ? L10n.muted : "\(Int((volume * 100).rounded()))%")
                         .font(Brand.mono(12))
                         .foregroundStyle(Brand.textSoft)
                 }
@@ -180,8 +187,11 @@ struct MixerRow: View {
                     value: $volume,
                     range: range,
                     fill: isMuted ? Brand.muted : Brand.ignicao,
-                    accessibilityName: L10n.volume(of: name)
+                    accessibilityName: L10n.volume(of: name),
+                    resetValue: resetValue,
+                    scrolling: scrolling
                 )
+                .help(sliderHelp)
             }
 
             Button(action: onToggleMute) {

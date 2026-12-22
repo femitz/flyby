@@ -63,7 +63,8 @@ drawn in a 120×120 box). The dot at the start of the trail is the accent.
 - **Mixer row** (`MixerRow`): the app's own icon at 32pt (an Órbita tile with initials when the app has no known
   path, and with Σ for the main output), name + mono value, a 6pt Ignição dot after the name while the app is
   playing and not muted, 4pt slider with Ignição fill and a
-  14pt Lua thumb, 44pt mute button. Muted rows drop to 60% opacity, fill `#4A5266`, value reads "mudo".
+  14pt Lua thumb, 44pt mute button. Scrolling over a slider changes it (up or right is louder; only sideways when
+  the app list itself scrolls) and a double click resets an app, never the main output, to 100%. Muted rows drop to 60% opacity, fill `#4A5266`, value reads "mudo".
 - **Buttons** (`BrandButtonStyle`): text only, 44pt minimum hit target, Órbita fill on hover.
 - Toggles use the system switch tinted Ignição.
 

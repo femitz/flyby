@@ -81,6 +81,14 @@ enum L10n {
     static var mixerEmpty: String { tr("Toque áudio em um app e ele aparece aqui.", "Play audio in an app and it shows up here.") }
     static var mixerUnsupported: String { tr("O volume por app exige macOS 14.2 ou mais recente.", "Per-app volume needs macOS 14.2 or later.") }
     static var muted: String { tr("mudo", "muted") }
+    static var scrollToAdjust: String { tr("Role para ajustar", "Scroll to adjust") }
+    static var scrollOrReset: String {
+        tr("Role para ajustar. Clique duas vezes para voltar a 100%.", "Scroll to adjust. Double-click to reset to 100%.")
+    }
+    static var sidewaysScrollOrReset: String {
+        tr("Role para o lado para ajustar. Clique duas vezes para voltar a 100%.",
+           "Scroll sideways to adjust. Double-click to reset to 100%.")
+    }
     static var playingNow: String { tr("Tocando agora", "Playing now") }
     static func volume(of name: String) -> String { tr("Volume de \(name)", "\(name) volume") }
     static func unmute(_ name: String) -> String { tr("Ativar som de \(name)", "Unmute \(name)") }

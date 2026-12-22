@@ -29,6 +29,9 @@ The interface is available in English and Brazilian Portuguese. It follows the s
 ### Volume mixer
 - **Master volume and mute** of the default output device
 - **Per-app volume**: any app that is playing audio shows up in the panel with its own perceptual slider and mute button, up to 100%, with per-app levels saved across launches
+- Each row shows the app's icon, and a dot marks the apps that are playing right now
+- Scroll over a slider to change it: up or right is louder. When the app list is long enough to scroll, use a sideways scroll on its sliders
+- Double-click an app's slider to reset it to 100%. Moving the slider of a muted app unmutes it
 - Apps are controlled with Core Audio process taps, so this part needs **macOS 14.2 or later**. On older versions the mixer still controls the master volume
 - macOS asks for audio capture permission the first time you change an app's volume
 
