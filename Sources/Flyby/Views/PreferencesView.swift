@@ -184,37 +184,40 @@ struct PreferencesView: View {
                         .font(Brand.sans(12))
                         .foregroundStyle(Brand.poeira)
                         .fixedSize(horizontal: false, vertical: true)
-                    toggle(L10n.dockAutoHide, isOn: $settings.dockAutoHide)
-                    if !settings.dockAutoHide, NSScreen.screens.count > 1 {
-                        dockDisplayPicker
-                    }
-                    dockPositionPicker
-                    dockIconSizeSlider
-                    toggle(L10n.dockShowDownloads, isOn: $settings.dockShowDownloads)
-                    toggle(L10n.dockShowTrash, isOn: $settings.dockShowTrash)
-                    toggle(L10n.dockOtherProfiles, isOn: $settings.dockShowRunningFromOtherProfiles)
-                    toggle(L10n.dockHoverEffects, isOn: $settings.dockHoverEffectsEnabled)
-                    if settings.dockHoverEffectsEnabled {
-                        hoverEffectPicker
-                    }
-                    Button(action: onOpenDockProfiles) {
-                        HStack {
-                            Text(L10n.profiles)
-                                .font(Brand.sans(13, .medium))
-                                .foregroundStyle(Brand.lua)
-                            Spacer()
-                            Text("\(DockService.shared.profiles.count)")
-                                .font(Brand.mono(12))
-                                .foregroundStyle(Brand.poeira)
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(Brand.poeira)
+                    // Nothing below does anything while the dock is off.
+                    if settings.customDockEnabled {
+                        Button(action: onOpenDockProfiles) {
+                            HStack {
+                                Text(L10n.profiles)
+                                    .font(Brand.sans(13, .medium))
+                                    .foregroundStyle(Brand.lua)
+                                Spacer()
+                                Text("\(DockService.shared.profiles.count)")
+                                    .font(Brand.mono(12))
+                                    .foregroundStyle(Brand.poeira)
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(Brand.poeira)
+                            }
+                            .frame(minHeight: 28)
+                            .contentShape(Rectangle())
                         }
-                        .frame(minHeight: 28)
-                        .contentShape(Rectangle())
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(L10n.editDockProfiles)
+                        toggle(L10n.dockAutoHide, isOn: $settings.dockAutoHide)
+                        if !settings.dockAutoHide, NSScreen.screens.count > 1 {
+                            dockDisplayPicker
+                        }
+                        dockPositionPicker
+                        dockIconSizeSlider
+                        toggle(L10n.dockShowDownloads, isOn: $settings.dockShowDownloads)
+                        toggle(L10n.dockShowTrash, isOn: $settings.dockShowTrash)
+                        toggle(L10n.dockOtherProfiles, isOn: $settings.dockShowRunningFromOtherProfiles)
+                        toggle(L10n.dockHoverEffects, isOn: $settings.dockHoverEffectsEnabled)
+                        if settings.dockHoverEffectsEnabled {
+                            hoverEffectPicker
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(L10n.editDockProfiles)
                 }
             case .scrolling:
                 section(L10n.scrolling) {

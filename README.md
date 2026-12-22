@@ -50,7 +50,7 @@ An optional replacement for the macOS Dock, with the same glass look and profile
 - Finder is fixed and shows in every profile
 - It is off by default. While it is on, the native Dock is hidden. Turning it off or quitting Flyby restores your original Dock settings, and if Flyby crashes it restores them on the next launch
 
-Enable it in `Preferences > Dock` and edit profiles in `Preferences > Dock > Profiles`.
+Enable it in `Preferences > Dock`; its options appear while it is on, starting with `Profiles`, where you edit them.
 
 ### Scroll direction
 macOS has a single "natural scrolling" switch for every device. Flyby lets you reverse the mouse and the trackpad **independently**, so you can have the wheel work like on Windows while the trackpad stays natural.
