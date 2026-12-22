@@ -60,7 +60,8 @@ drawn in a 120×120 box). The dot at the start of the trail is the accent.
   (thermal) cuts the track into that many segments with gaps, lit in Lua up to the current one. A ring that opens
   something shows a small Poeira chevron beside its label (up when open), a tooltip and a hover fill quieter than
   the selected one (Vácuo, 1px Órbita).
-- **Mixer row** (`MixerRow`): 32pt Órbita tile with initials, name + mono value, 4pt slider with Ignição fill and a
+- **Mixer row** (`MixerRow`): the app's own icon at 32pt (an Órbita tile with initials when the app has no known
+  path, and with Σ for the main output), name + mono value, 4pt slider with Ignição fill and a
   14pt Lua thumb, 44pt mute button. Muted rows drop to 60% opacity, fill `#4A5266`, value reads "mudo".
 - **Buttons** (`BrandButtonStyle`): text only, 44pt minimum hit target, Órbita fill on hover.
 - Toggles use the system switch tinted Ignição.

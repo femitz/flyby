@@ -11,6 +11,8 @@ struct AudioApp: Identifiable, Equatable {
     let name: String
     let processObjectIDs: [AudioObjectID]
     let isPlaying: Bool
+    /// Where the app lives on disk, for its icon.
+    var bundlePath: String? = nil
 }
 
 /// Why a tap could not be created. Kept as data, not text, so the message follows the
@@ -318,7 +320,7 @@ final class AppVolumeService: ObservableObject {
         for app in previousApps where discoveredByID[app.id] == nil {
             let isAdjusted = volumes[app.id] != nil || muted.contains(app.id)
             guard isAdjusted, runningBundleIDs.contains(app.id) else { continue }
-            merged.append(AudioApp(id: app.id, name: app.name, processObjectIDs: [], isPlaying: false))
+            merged.append(AudioApp(id: app.id, name: app.name, processObjectIDs: [], isPlaying: false, bundlePath: app.bundlePath))
         }
         let visibleApps = merged.sorted {
             ($0.isPlaying ? 0 : 1, $0.name.lowercased()) < ($1.isPlaying ? 0 : 1, $1.name.lowercased())
@@ -417,7 +419,8 @@ final class AppVolumeService: ObservableObject {
                 id: bundleID,
                 name: entry.app.localizedName ?? bundleID,
                 processObjectIDs: entry.objects,
-                isPlaying: entry.playing
+                isPlaying: entry.playing,
+                bundlePath: entry.app.bundleURL?.path
             )
         }
     }

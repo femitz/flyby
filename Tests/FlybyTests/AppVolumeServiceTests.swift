@@ -151,6 +151,29 @@ import Testing
         #expect(plan.tapsToCreate.isEmpty)
     }
 
+    @Test func quietAdjustedAppKeepsItsIcon() {
+        var spotify = app("com.spotify.client", name: "Spotify")
+        spotify.bundlePath = "/Applications/Spotify.app"
+        let plan = AppVolumeService.reconcile(
+            discovered: [],
+            previousApps: [spotify],
+            runningBundleIDs: ["com.spotify.client"],
+            activeTapProcessIDs: [:],
+            volumes: ["com.spotify.client": 0.4],
+            muted: []
+        )
+
+        #expect(plan.visibleApps.first?.bundlePath == "/Applications/Spotify.app")
+    }
+
+    @Test func initialsComeFromLettersAndDigitsOnly() {
+        #expect(MixerView.initials(for: "T3 Code (Beta)") == "TC")
+        #expect(MixerView.initials(for: "Google Chrome") == "GC")
+        #expect(MixerView.initials(for: "spotify") == "S")
+        #expect(MixerView.initials(for: "(Beta) - 1Password") == "B1")
+        #expect(MixerView.initials(for: "---") == "")
+    }
+
     // MARK: - Persistence
 
     @Test func persistedVolumesAndMutesRoundTripAndSanitize() {

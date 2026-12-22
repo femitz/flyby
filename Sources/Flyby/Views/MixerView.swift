@@ -111,6 +111,7 @@ struct MixerView: View {
             ForEach(apps) { app in
                 MixerRow(
                     initials: Self.initials(for: app.name),
+                    iconPath: app.bundlePath,
                     name: app.name,
                     volume: Binding(
                         get: { appVolume.volume(for: app.id) },
@@ -124,15 +125,21 @@ struct MixerView: View {
         }
     }
 
-    private static func initials(for name: String) -> String {
-        let word = name.split(separator: " ").last.map(String.init) ?? name
-        return String(word.prefix(2)).capitalized
+    /// Stands in for the icon of an app with no known path: the first letter or digit of
+    /// its first two words, so "T3 Code (Beta)" is "TC" and punctuation never shows.
+    nonisolated static func initials(for name: String) -> String {
+        name.split(whereSeparator: \.isWhitespace)
+            .compactMap { $0.first { $0.isLetter || $0.isNumber } }
+            .prefix(2)
+            .map { $0.uppercased() }
+            .joined()
     }
 }
 
-/// One mixer line: initials tile, name + value, slider and a mute button.
+/// One mixer line: app icon (or an initials tile), name + value, slider and a mute button.
 struct MixerRow: View {
     let initials: String
+    var iconPath: String? = nil
     let name: String
     @Binding var volume: Double
     let range: ClosedRange<Double>
@@ -144,11 +151,7 @@ struct MixerRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Text(initials)
-                .font(Brand.mono(12, .medium))
-                .foregroundStyle(Brand.lua)
-                .frame(width: 32, height: 32)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Brand.orbita))
+            icon
 
             VStack(spacing: 8) {
                 HStack(spacing: 8) {
@@ -180,6 +183,23 @@ struct MixerRow: View {
             .accessibilityLabel(isMuted ? L10n.unmute(name) : L10n.mute(name))
         }
         .opacity(isMuted ? 0.6 : 1)
+    }
+
+    @ViewBuilder
+    private var icon: some View {
+        if let iconPath {
+            Image(nsImage: IconCache.shared.icon(forFile: iconPath))
+                .resizable()
+                .interpolation(.high)
+                .frame(width: 32, height: 32)
+                .accessibilityHidden(true)
+        } else {
+            Text(initials)
+                .font(Brand.mono(12, .medium))
+                .foregroundStyle(Brand.lua)
+                .frame(width: 32, height: 32)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Brand.orbita))
+        }
     }
 }
 
