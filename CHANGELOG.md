@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-22
+
+### Changed
+- Preferences are split into tabs (General, Monitors, Dock, Scrolling, Permissions and App updates), picked from a row of icon buttons with tooltips, instead of one long list. A dot marks the tab with a pending update or a blocked permission (#13).
+
 ## [1.7.0] - 2026-12-13
 
 ### Added
@@ -87,7 +92,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Added
 - Initial release of Flyby for Apple Silicon macOS: CPU, RAM, and thermal state monitoring, Core Audio per-app volume mixer, profile-based Flyby Dock, independent mouse/trackpad scroll direction reverser, and GitHub Releases updater.
 
-[Unreleased]: https://github.com/femitz/flyby/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/femitz/flyby/compare/v1.8.0...HEAD
+[1.8.0]: https://github.com/femitz/flyby/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/femitz/flyby/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/femitz/flyby/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/femitz/flyby/compare/v1.4.0...v1.5.0

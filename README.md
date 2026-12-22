@@ -6,7 +6,7 @@
 
 A macOS menu bar app for Apple Silicon that shows what your Mac is doing and gives you a few small controls the system lacks: a per-app volume mixer, a profile-based Dock and independent scroll direction for mouse and trackpad.
 
-The interface is available in English and Brazilian Portuguese. It follows the system language (Portuguese if macOS prefers it, English otherwise) and can be changed any time in `Preferences > Language`; the change applies immediately. Item names below are the English ones; in Portuguese they are Preferências, Perfis, Atualizações do app and so on.
+The interface is available in English and Brazilian Portuguese. It follows the system language (Portuguese if macOS prefers it, English otherwise) and can be changed any time in `Preferences > General`; the change applies immediately. Item names below are the English ones; in Portuguese they are Preferências, Perfis, Atualizações do app and so on.
 
 <p align="center">
   <video src="docs/flyby-demo-en.mp4" controls muted width="480">
@@ -57,7 +57,7 @@ macOS has a single "natural scrolling" switch for every device. Flyby lets you r
 
 ### App
 - **Launch at login**
-- **Settings backup**: export and import Flyby settings, Dock profiles and per-app audio levels as JSON in `Preferences > System`
+- **Settings backup**: export and import Flyby settings, Dock profiles and per-app audio levels as JSON in `Preferences > General`
 - **Menu bar icon** that can be hidden, and a choice of app icons
 - **Self-updating**: checks GitHub Releases at launch and every 5 hours, previews release notes, and installs only on click in `Preferences > App updates`; downloads are verified with `SHA256SUMS`, `codesign`, and signing certificate match before replacing the app
 
@@ -127,7 +127,7 @@ If macOS warns that the app is from an unidentified developer, right-click `Flyb
 
 ### 5. Add to Login Items (optional)
 - Open Flyby once from `/Applications/Flyby.app`
-- Enable `Open at login` in `Preferences > System`
+- Enable `Open at login` in `Preferences > General`
 
 Running `swift run Flyby` also works for development, but it is not an `.app` bundle: the in-app updater will not install and permission prompts behave differently.
 
@@ -145,7 +145,7 @@ With a single monitor the label is dropped (`12%`). Click it to open the panel.
 ### Panel
 - **Telemetry**: rings for CPU, memory, disk and thermal state
 - **Mixer**: master volume and the apps that are playing audio
-- **Preferences**: opens inside the panel and has the sections `Monitors`, `Dock`, `Scrolling`, `Refresh rate`, `App icon`, `Language`, `System` and `App updates`
+- **Preferences**: opens inside the panel and is split into icon tabs (hover one to see its name): `General` (language, app icon, login, backup), `Monitors` (with the refresh rate), `Dock`, `Scrolling`, `Permissions` and `App updates`
 
 ### Thermal state
 | State | Description |

@@ -44,6 +44,8 @@ final class PanelController: NSObject, NSWindowDelegate {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
+        // The panel never activates the app, and by default tooltips only show in active apps.
+        panel.allowsToolTipsWhenApplicationIsInactive = true
         panel.appearance = NSAppearance(named: .darkAqua)
         panel.delegate = self
 
