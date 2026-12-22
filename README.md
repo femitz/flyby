@@ -146,7 +146,8 @@ CPU 12% · RAM 47% · Disk 63 GB
 With a single monitor the label is dropped (`12%`). Click it to open the panel.
 
 ### Panel
-- **Telemetry**: rings for CPU, memory, disk and thermal state
+- **Telemetry**: rings for CPU, memory, disk and thermal state. Click CPU or Memory to see what uses the most
+- **Signal**: the footer reads "Signal steady" while all is well. Otherwise it names the most serious problem among the enabled monitors, such as memory pressure and the app using the most memory
 - **Mixer**: master volume and the apps that are playing audio
 - **Preferences**: opens inside the panel and is split into icon tabs (hover one to see its name): `General` (language, app icon, login, backup), `Monitors` (with the refresh rate), `Dock`, `Scrolling`, `Permissions` (what each one is for and its current status) and `App updates`. `Esc` goes one page up, and closes the panel from the main page
 
