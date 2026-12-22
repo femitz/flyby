@@ -1,9 +1,28 @@
 import AppKit
 import SwiftUI
 
+/// The pages of Preferences, in the order of the tab bar.
+enum PreferencesTab: CaseIterable, Identifiable {
+    case general, monitors, dock, scrolling, permissions, updates
+
+    var id: Self { self }
+
+    var symbol: String {
+        switch self {
+        case .general: return "gearshape"
+        case .monitors: return "speedometer"
+        case .dock: return "dock.rectangle"
+        case .scrolling: return "computermouse"
+        case .permissions: return "lock.shield"
+        case .updates: return "arrow.down.circle"
+        }
+    }
+}
+
 /// Preferences, shown inside the panel in the same visual language as the main view.
 struct PreferencesView: View {
     @ObservedObject var service: SystemMonitorService
+    @Binding var tab: PreferencesTab
     /// Tallest the sections may get before they scroll, so the panel never runs off screen.
     let maxScrollHeight: CGFloat
     let onBack: () -> Void
@@ -37,6 +56,8 @@ struct PreferencesView: View {
                     .foregroundStyle(Brand.lua)
             }
 
+            tabBar
+
             // The system scroller sits on top of the switches when a mouse is connected,
             // so it is hidden and a thin indicator is drawn in the panel's margin instead.
             ScrollView(.vertical, showsIndicators: false) {
@@ -48,6 +69,7 @@ struct PreferencesView: View {
                             .preference(key: ScrollOffsetKey.self, value: -proxy.frame(in: .named(Self.scrollSpace)).minY)
                     })
             }
+            .id(tab)   // each tab opens at the top
             .coordinateSpace(name: Self.scrollSpace)
             .frame(height: visibleHeight)
             .onPreferenceChange(SectionsHeightKey.self) { sectionsHeight = $0 }
@@ -61,6 +83,12 @@ struct PreferencesView: View {
             settings.refreshLaunchAtLogin()
             permissionSnapshots = PermissionsDiagnostics.snapshot()
         }
+        .onChange(of: tab) { _ in
+            permissionSnapshots = PermissionsDiagnostics.snapshot()
+        }
+        .onChange(of: scrollReverser.hasPermission) { _ in
+            permissionSnapshots = PermissionsDiagnostics.snapshot()
+        }
     }
 
     private static let scrollSpace = "preferencesScroll"
@@ -69,138 +97,148 @@ struct PreferencesView: View {
         max(0, min(sectionsHeight, maxScrollHeight))
     }
 
+    private var tabBar: some View {
+        HStack(spacing: 4) {
+            ForEach(PreferencesTab.allCases) { item in
+                PreferencesTabButton(tab: item, selected: tab == item, needsAttention: needsAttention(item)) {
+                    tab = item
+                }
+            }
+        }
+    }
+
+    private func needsAttention(_ tab: PreferencesTab) -> Bool {
+        switch tab {
+        case .permissions: return permissionSnapshots.contains(where: \.needsAttention)
+        case .updates: return updater.updateAvailable
+        case .general, .monitors, .dock, .scrolling: return false
+        }
+    }
 
     private var sections: some View {
         VStack(alignment: .leading, spacing: 20) {
-            section(L10n.monitors) {
-                toggle("CPU", isOn: $settings.monitorCPU)
-                toggle(L10n.memory, isOn: $settings.monitorRAM)
-                toggle(L10n.disk, isOn: $settings.monitorDisk)
-                toggle(L10n.thermal, isOn: $settings.monitorThermal)
-                toggle(L10n.battery, isOn: $settings.monitorBattery)
-                toggle(L10n.network, isOn: $settings.monitorNetwork)
-                toggle(L10n.perAppVolume, isOn: $settings.monitorAppVolume)
-                if settings.monitorAppVolume {
-                    toggle(L10n.appVolumeBoost, isOn: $settings.appVolumeBoostEnabled)
+            switch tab {
+            case .general:
+                section(L10n.language) {
+                    languagePicker
                 }
-            }
 
-            BrandDivider()
+                BrandDivider()
 
-            section(L10n.dock) {
-                toggle(L10n.flybyDock, isOn: $settings.customDockEnabled)
-                Text(L10n.flybyDockNote)
-                    .font(Brand.sans(12))
-                    .foregroundStyle(Brand.poeira)
-                    .fixedSize(horizontal: false, vertical: true)
-                toggle(L10n.dockAutoHide, isOn: $settings.dockAutoHide)
-                if !settings.dockAutoHide, NSScreen.screens.count > 1 {
-                    dockDisplayPicker
-                }
-                dockPositionPicker
-                dockIconSizeSlider
-                toggle(L10n.dockShowDownloads, isOn: $settings.dockShowDownloads)
-                toggle(L10n.dockShowTrash, isOn: $settings.dockShowTrash)
-                toggle(L10n.dockOtherProfiles, isOn: $settings.dockShowRunningFromOtherProfiles)
-                toggle(L10n.dockHoverEffects, isOn: $settings.dockHoverEffectsEnabled)
-                if settings.dockHoverEffectsEnabled {
-                    hoverEffectPicker
-                }
-                Button(action: onOpenDockProfiles) {
-                    HStack {
-                        Text(L10n.profiles)
-                            .font(Brand.sans(13, .medium))
-                            .foregroundStyle(Brand.lua)
-                        Spacer()
-                        Text("\(DockService.shared.profiles.count)")
-                            .font(Brand.mono(12))
-                            .foregroundStyle(Brand.poeira)
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Brand.poeira)
+                section(L10n.appIcon) {
+                    HStack(spacing: 12) {
+                        ForEach(AppIconStyle.allCases) { style in
+                            iconTile(style)
+                        }
                     }
-                    .frame(minHeight: 28)
-                    .contentShape(Rectangle())
+                    toggle(L10n.menuBarIcon, isOn: $settings.showMenuBarIcon)
+                        .padding(.top, 4)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(L10n.editDockProfiles)
-            }
 
-            BrandDivider()
+                BrandDivider()
 
-            section(L10n.scrolling) {
-                toggle(L10n.reverseMouse, isOn: $settings.reverseMouseScroll)
-                toggle(L10n.reverseTrackpad, isOn: $settings.reverseTrackpadScroll)
-                Text(L10n.scrollNote)
-                    .font(Brand.sans(12))
-                    .foregroundStyle(Brand.poeira)
-                    .fixedSize(horizontal: false, vertical: true)
-                if (settings.reverseMouseScroll || settings.reverseTrackpadScroll) && !scrollReverser.hasPermission {
-                    permissionRow
+                section(L10n.system) {
+                    toggle(L10n.launchAtLogin, isOn: Binding(
+                        get: { settings.launchAtLogin },
+                        set: { settings.setLaunchAtLogin($0) }
+                    ))
+                    backupRow
                 }
-            }
-
-            BrandDivider()
-
-            section(L10n.refresh) {
-                HStack(spacing: 6) {
-                    ForEach(intervals, id: \.self) { interval in
-                        let selected = Int(service.refreshInterval) == Int(interval)
-                        Button("\(Int(interval)) s") { service.updateInterval(interval) }
-                            .buttonStyle(.plain)
-                            .font(Brand.mono(12, selected ? .medium : .regular))
-                            .foregroundStyle(selected ? Brand.lua : Brand.poeira)
-                            .frame(maxWidth: .infinity, minHeight: 32)
-                            .background(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(selected ? Brand.orbita : Color.clear)
-                            )
-                            .accessibilityAddTraits(selected ? .isSelected : [])
+            case .monitors:
+                section(L10n.monitors) {
+                    toggle("CPU", isOn: $settings.monitorCPU)
+                    toggle(L10n.memory, isOn: $settings.monitorRAM)
+                    toggle(L10n.disk, isOn: $settings.monitorDisk)
+                    toggle(L10n.thermal, isOn: $settings.monitorThermal)
+                    toggle(L10n.battery, isOn: $settings.monitorBattery)
+                    toggle(L10n.network, isOn: $settings.monitorNetwork)
+                    toggle(L10n.perAppVolume, isOn: $settings.monitorAppVolume)
+                    if settings.monitorAppVolume {
+                        toggle(L10n.appVolumeBoost, isOn: $settings.appVolumeBoostEnabled)
                     }
                 }
-            }
 
-            BrandDivider()
+                BrandDivider()
 
-            section(L10n.appIcon) {
-                HStack(spacing: 12) {
-                    ForEach(AppIconStyle.allCases) { style in
-                        iconTile(style)
+                section(L10n.refresh) {
+                    HStack(spacing: 6) {
+                        ForEach(intervals, id: \.self) { interval in
+                            let selected = Int(service.refreshInterval) == Int(interval)
+                            Button("\(Int(interval)) s") { service.updateInterval(interval) }
+                                .buttonStyle(.plain)
+                                .font(Brand.mono(12, selected ? .medium : .regular))
+                                .foregroundStyle(selected ? Brand.lua : Brand.poeira)
+                                .frame(maxWidth: .infinity, minHeight: 32)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .fill(selected ? Brand.orbita : Color.clear)
+                                )
+                                .accessibilityAddTraits(selected ? .isSelected : [])
+                        }
                     }
                 }
-                toggle(L10n.menuBarIcon, isOn: $settings.showMenuBarIcon)
-                    .padding(.top, 4)
-            }
-
-            BrandDivider()
-
-            section(L10n.language) {
-                languagePicker
-            }
-
-            BrandDivider()
-
-            section(L10n.system) {
-                toggle(L10n.launchAtLogin, isOn: Binding(
-                    get: { settings.launchAtLogin },
-                    set: { settings.setLaunchAtLogin($0) }
-                ))
-                backupRow
-            }
-
-            BrandDivider()
-
-            section(L10n.permissions) {
-                permissionsBox
-            }
-
-            BrandDivider()
-
-            section(L10n.appUpdates) {
-                updateRow
-                if case .available = updater.state,
-                   updater.availableNotes != nil || updater.availableReleaseURL != nil {
-                    releaseNotesBox
+            case .dock:
+                section(L10n.dock) {
+                    toggle(L10n.flybyDock, isOn: $settings.customDockEnabled)
+                    Text(L10n.flybyDockNote)
+                        .font(Brand.sans(12))
+                        .foregroundStyle(Brand.poeira)
+                        .fixedSize(horizontal: false, vertical: true)
+                    toggle(L10n.dockAutoHide, isOn: $settings.dockAutoHide)
+                    if !settings.dockAutoHide, NSScreen.screens.count > 1 {
+                        dockDisplayPicker
+                    }
+                    dockPositionPicker
+                    dockIconSizeSlider
+                    toggle(L10n.dockShowDownloads, isOn: $settings.dockShowDownloads)
+                    toggle(L10n.dockShowTrash, isOn: $settings.dockShowTrash)
+                    toggle(L10n.dockOtherProfiles, isOn: $settings.dockShowRunningFromOtherProfiles)
+                    toggle(L10n.dockHoverEffects, isOn: $settings.dockHoverEffectsEnabled)
+                    if settings.dockHoverEffectsEnabled {
+                        hoverEffectPicker
+                    }
+                    Button(action: onOpenDockProfiles) {
+                        HStack {
+                            Text(L10n.profiles)
+                                .font(Brand.sans(13, .medium))
+                                .foregroundStyle(Brand.lua)
+                            Spacer()
+                            Text("\(DockService.shared.profiles.count)")
+                                .font(Brand.mono(12))
+                                .foregroundStyle(Brand.poeira)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(Brand.poeira)
+                        }
+                        .frame(minHeight: 28)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(L10n.editDockProfiles)
+                }
+            case .scrolling:
+                section(L10n.scrolling) {
+                    toggle(L10n.reverseMouse, isOn: $settings.reverseMouseScroll)
+                    toggle(L10n.reverseTrackpad, isOn: $settings.reverseTrackpadScroll)
+                    Text(L10n.scrollNote)
+                        .font(Brand.sans(12))
+                        .foregroundStyle(Brand.poeira)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if (settings.reverseMouseScroll || settings.reverseTrackpadScroll) && !scrollReverser.hasPermission {
+                        permissionRow
+                    }
+                }
+            case .permissions:
+                section(L10n.permissions) {
+                    permissionsBox
+                }
+            case .updates:
+                section(L10n.appUpdates) {
+                    updateRow
+                    if case .available = updater.state,
+                       updater.availableNotes != nil || updater.availableReleaseURL != nil {
+                        releaseNotesBox
+                    }
                 }
             }
         }
@@ -245,9 +283,6 @@ struct PreferencesView: View {
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Brand.vacuo))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Brand.orbita, lineWidth: 1))
-        .onChange(of: scrollReverser.hasPermission) { _ in
-            permissionSnapshots = PermissionsDiagnostics.snapshot()
-        }
     }
 
     private var backupRow: some View {
@@ -556,6 +591,41 @@ struct PreferencesView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(L10n.iconAccessibility(style.displayName))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// One icon of the tab bar. The name shows as a tooltip; the dot marks a tab that needs a look.
+private struct PreferencesTabButton: View {
+    let tab: PreferencesTab
+    let selected: Bool
+    let needsAttention: Bool
+    let action: () -> Void
+
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: tab.symbol)
+                .font(.system(size: 16))
+                .foregroundStyle(selected || hovering ? Brand.lua : Brand.poeira)
+                .overlay(alignment: .topTrailing) {
+                    if needsAttention {
+                        Circle().fill(Brand.ignicao).frame(width: 6, height: 6).offset(x: 4, y: -2)
+                    }
+                }
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(selected ? Brand.orbita : Color.clear)
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(L10n.preferencesTab(tab))
+        .accessibilityLabel(L10n.preferencesTab(tab))
+        .accessibilityValue(needsAttention ? L10n.needsAttention : "")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

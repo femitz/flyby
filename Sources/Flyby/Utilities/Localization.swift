@@ -106,6 +106,17 @@ enum L10n {
 
     // MARK: Preferences
 
+    static func preferencesTab(_ tab: PreferencesTab) -> String {
+        switch tab {
+        case .general: return tr("Geral", "General")
+        case .monitors: return monitors
+        case .dock: return dock
+        case .scrolling: return scrolling
+        case .permissions: return permissions
+        case .updates: return appUpdates
+        }
+    }
+    static var needsAttention: String { tr("Requer atenção", "Needs attention") }
     static var monitors: String { tr("Monitores", "Monitors") }
     static var perAppVolume: String { tr("Volume por app", "Per-app volume") }
     static var appVolumeBoost: String { tr("Boost de volume (até 200%)", "Volume boost (up to 200%)") }

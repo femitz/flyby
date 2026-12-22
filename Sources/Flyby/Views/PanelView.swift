@@ -4,6 +4,8 @@ import SwiftUI
 /// UI state that outlives a single show/hide of the panel window.
 final class PanelState: ObservableObject {
     @Published var showingPreferences = false
+    /// Kept here, not in the view, so coming back from the profile editor lands on the same tab.
+    @Published var preferencesTab = PreferencesTab.general
     /// The dock profile editor, a page below Preferences.
     @Published var showingDockProfiles = false
     /// Room between the status item and the bottom of the screen, set each time the panel opens.
@@ -34,7 +36,8 @@ struct PanelView: View {
             } else if state.showingPreferences {
                 PreferencesView(
                     service: service,
-                    maxScrollHeight: state.availableHeight - 40 - 64,   // panel padding, fixed header
+                    tab: $state.preferencesTab,
+                    maxScrollHeight: state.availableHeight - 40 - 64 - 64,   // panel padding, header, tab bar
                     onBack: { state.showingPreferences = false },
                     onOpenDockProfiles: { state.showingDockProfiles = true }
                 )
