@@ -173,8 +173,9 @@ final class AppVolumeService: ObservableObject {
 
     func setVolume(_ value: Double, for appID: String) {
         guard isSupported else { return }
-        let clamped = min(max(value, 0), activeMaxVolume)
-        volumes[appID] = abs(clamped - 1.0) < 0.01 ? nil : clamped
+        (volumes, muted) = Self.settingVolume(
+            value, for: appID, volumes: volumes, muted: muted, maxVolume: activeMaxVolume
+        )
         failedTapAppIDs.remove(appID)
         persist()
         applyGain(for: appID)
@@ -186,6 +187,23 @@ final class AppVolumeService: ObservableObject {
         failedTapAppIDs.remove(appID)
         persist()
         applyGain(for: appID)
+    }
+
+    /// The saved state after the user moves an app's slider. Anything above zero unmutes,
+    /// as for the main output, and 100% needs no saved level.
+    nonisolated static func settingVolume(
+        _ value: Double,
+        for appID: String,
+        volumes: [String: Double],
+        muted: Set<String>,
+        maxVolume: Double = standardMaxVolume
+    ) -> (volumes: [String: Double], muted: Set<String>) {
+        var volumes = volumes
+        var muted = muted
+        let clamped = min(max(value, 0), maxVolume)
+        volumes[appID] = abs(clamped - 1.0) < 0.01 ? nil : clamped
+        if clamped > 0 { muted.remove(appID) }
+        return (volumes, muted)
     }
 
     /// Replaces saved per-app volumes and mutes (e.g. from an imported backup) and reconciles taps.

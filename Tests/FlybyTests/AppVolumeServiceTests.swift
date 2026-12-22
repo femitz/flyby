@@ -174,6 +174,28 @@ import Testing
         #expect(MixerView.initials(for: "---") == "")
     }
 
+    @Test func movingTheSliderAboveZeroUnmutes() {
+        let state = AppVolumeService.settingVolume(0.4, for: "a", volumes: [:], muted: ["a", "b"])
+
+        #expect(state.muted == ["b"])
+        #expect(AppVolumeService.effectiveGain(for: "a", volumes: state.volumes, muted: state.muted)
+            == AppVolumeService.perceptualGain(for: 0.4))
+    }
+
+    @Test func movingTheSliderToZeroKeepsTheMute() {
+        let state = AppVolumeService.settingVolume(0, for: "a", volumes: ["a": 0.5], muted: ["a"])
+
+        #expect(state.muted == ["a"])
+        #expect(state.volumes == ["a": 0])
+    }
+
+    @Test func fullVolumeClearsTheSavedLevelAndTheMute() {
+        let state = AppVolumeService.settingVolume(1, for: "a", volumes: ["a": 0.5], muted: ["a"])
+
+        #expect(state.volumes.isEmpty)
+        #expect(state.muted.isEmpty)
+    }
+
     // MARK: - Persistence
 
     @Test func persistedVolumesAndMutesRoundTripAndSanitize() {
