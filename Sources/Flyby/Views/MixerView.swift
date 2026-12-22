@@ -113,6 +113,7 @@ struct MixerView: View {
                     initials: Self.initials(for: app.name),
                     iconPath: app.bundlePath,
                     name: app.name,
+                    isPlaying: app.isPlaying,
                     volume: Binding(
                         get: { appVolume.volume(for: app.id) },
                         set: { appVolume.setVolume($0, for: app.id) }
@@ -141,6 +142,7 @@ struct MixerRow: View {
     let initials: String
     var iconPath: String? = nil
     let name: String
+    var isPlaying = false
     @Binding var volume: Double
     let range: ClosedRange<Double>
     let isMuted: Bool
@@ -155,10 +157,20 @@ struct MixerRow: View {
 
             VStack(spacing: 8) {
                 HStack(spacing: 8) {
-                    Text(name)
-                        .font(Brand.sans(13, .medium))
-                        .foregroundStyle(Brand.lua)
-                        .lineLimit(1)
+                    HStack(spacing: 6) {
+                        Text(name)
+                            .font(Brand.sans(13, .medium))
+                            .foregroundStyle(Brand.lua)
+                            .lineLimit(1)
+                        // Always laid out, so nothing moves when playback starts or stops.
+                        Circle()
+                            .fill(Brand.ignicao)
+                            .frame(width: 6, height: 6)
+                            .opacity(showsPlaying ? 1 : 0)
+                            .accessibilityElement()
+                            .accessibilityLabel(L10n.playingNow)
+                            .accessibilityHidden(!showsPlaying)
+                    }
                     Spacer()
                     Text(isMuted ? L10n.muted : "\(Int(volume * 100))%")
                         .font(Brand.mono(12))
@@ -184,6 +196,8 @@ struct MixerRow: View {
         }
         .opacity(isMuted ? 0.6 : 1)
     }
+
+    private var showsPlaying: Bool { isPlaying && !isMuted }
 
     @ViewBuilder
     private var icon: some View {
