@@ -4,22 +4,20 @@ import UniformTypeIdentifiers
 
 /// Edits the Flyby Dock profiles, shown inside the panel like Preferences.
 struct DockProfilesView: View {
-    let onBack: () -> Void
+    @ObservedObject var state: PanelState
 
     @ObservedObject private var dock = DockService.shared
     /// Not read, but observing it redraws the page (its texts) when the language changes.
     @ObservedObject private var settings = AppSettings.shared
     @State private var dragging: DraggedApp?
-    /// The profile whose app picker is open, if any.
-    @State private var pickingFor: UUID?
     /// Inline delete confirmation, so one stray click on the trash icon never deletes a profile.
     @State private var confirmingDeleteID: UUID?
     /// Most recently deleted profile, offered for one-click undo.
     @State private var lastRemoved: DockService.RemovedProfile?
 
     var body: some View {
-        if let id = pickingFor, let profile = dock.profiles.first(where: { $0.id == id }) {
-            AppPickerView(profile: profile) { pickingFor = nil }
+        if case .appPicker(let id) = state.page, let profile = dock.profiles.first(where: { $0.id == id }) {
+            AppPickerView(profile: profile) { state.goBack() }
         } else {
             list
         }
@@ -28,7 +26,7 @@ struct DockProfilesView: View {
     private var list: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Button(action: onBack) {
+                Button { state.goBack() } label: {
                     Label(L10n.back, systemImage: "chevron.left")
                 }
                 .buttonStyle(BrandButtonStyle())
@@ -109,7 +107,7 @@ struct DockProfilesView: View {
                     dragging: $dragging,
                     onAdd: {
                         confirmingDeleteID = nil
-                        pickingFor = profile.id
+                        state.page = .appPicker(profileID: profile.id)
                     },
                     onMoveUp: {
                         confirmingDeleteID = nil

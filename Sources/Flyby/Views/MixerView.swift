@@ -1,0 +1,185 @@
+import SwiftUI
+
+/// The panel's mixer: master volume, output device and one row per app that has audio.
+struct MixerView: View {
+    /// Not read, but observing it redraws the section (its texts) when the language changes.
+    @ObservedObject private var settings = AppSettings.shared
+    @ObservedObject private var appVolume = AppVolumeService.shared
+    @ObservedObject private var output = OutputVolumeService.shared
+
+    private let maxVisibleMixerRows = 6
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                BrandLabel(L10n.mixer)
+                Spacer()
+                outputDeviceSelector
+            }
+            .padding(.bottom, 4)
+
+            if output.isAvailable {
+                MixerRow(
+                    initials: "Σ",
+                    name: L10n.mainOutput,
+                    volume: Binding(get: { output.volume }, set: { output.setVolume($0) }),
+                    range: 0...1,
+                    isMuted: output.isMuted,
+                    onToggleMute: { output.setMuted(!output.isMuted) }
+                )
+            }
+
+            if appVolume.isSupported {
+                let rows = appVolume.apps
+                if rows.isEmpty {
+                    Text(L10n.mixerEmpty)
+                        .font(Brand.sans(12))
+                        .foregroundStyle(Brand.poeira)
+                        .padding(.top, 4)
+                } else if rows.count > maxVisibleMixerRows {
+                    ScrollView { appRows(rows) }
+                        .frame(height: CGFloat(maxVisibleMixerRows) * 50)
+                } else {
+                    appRows(rows)
+                }
+            } else {
+                Text(L10n.mixerUnsupported)
+                    .font(Brand.sans(12))
+                    .foregroundStyle(Brand.poeira)
+                    .padding(.top, 4)
+            }
+
+            if let error = appVolume.error {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(L10n.appVolumeError(error))
+                        .font(Brand.sans(11))
+                        .foregroundStyle(Brand.ignicao)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button(L10n.openSettings) { appVolume.openAudioCaptureSettings() }
+                        .buttonStyle(.plain)
+                        .font(Brand.sans(12, .medium))
+                        .foregroundStyle(Brand.lua)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 28)
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Brand.orbita, lineWidth: 1))
+                }
+                .padding(.top, 4)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var outputDeviceSelector: some View {
+        let title = output.deviceName ?? L10n.audioOutput
+        if output.outputDevices.count > 1 {
+            Menu {
+                ForEach(output.outputDevices) { device in
+                    Button {
+                        output.selectOutputDevice(device.id)
+                    } label: {
+                        if device.id == output.currentDeviceID {
+                            Label(device.name, systemImage: "checkmark")
+                        } else {
+                            Text(device.name)
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(title)
+                        .font(Brand.sans(12))
+                        .foregroundStyle(Brand.poeira)
+                        .lineLimit(1)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(Brand.poeira)
+                }
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize(horizontal: true, vertical: false)
+            .accessibilityLabel("\(L10n.selectAudioOutput): \(title)")
+        } else {
+            Text(title)
+                .font(Brand.sans(12))
+                .foregroundStyle(Brand.poeira)
+                .lineLimit(1)
+        }
+    }
+
+    private func appRows(_ apps: [AudioApp]) -> some View {
+        VStack(spacing: 6) {
+            ForEach(apps) { app in
+                MixerRow(
+                    initials: Self.initials(for: app.name),
+                    name: app.name,
+                    volume: Binding(
+                        get: { appVolume.volume(for: app.id) },
+                        set: { appVolume.setVolume($0, for: app.id) }
+                    ),
+                    range: 0...appVolume.activeMaxVolume,
+                    isMuted: appVolume.isMuted(app.id),
+                    onToggleMute: { appVolume.setMuted(!appVolume.isMuted(app.id), for: app.id) }
+                )
+            }
+        }
+    }
+
+    private static func initials(for name: String) -> String {
+        let word = name.split(separator: " ").last.map(String.init) ?? name
+        return String(word.prefix(2)).capitalized
+    }
+}
+
+/// One mixer line: initials tile, name + value, slider and a mute button.
+struct MixerRow: View {
+    let initials: String
+    let name: String
+    @Binding var volume: Double
+    let range: ClosedRange<Double>
+    let isMuted: Bool
+    let onToggleMute: () -> Void
+
+    /// Not read, but observing it redraws the row (its texts) when the language changes.
+    @ObservedObject private var settings = AppSettings.shared
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(initials)
+                .font(Brand.mono(12, .medium))
+                .foregroundStyle(Brand.lua)
+                .frame(width: 32, height: 32)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Brand.orbita))
+
+            VStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    Text(name)
+                        .font(Brand.sans(13, .medium))
+                        .foregroundStyle(Brand.lua)
+                        .lineLimit(1)
+                    Spacer()
+                    Text(isMuted ? L10n.muted : "\(Int(volume * 100))%")
+                        .font(Brand.mono(12))
+                        .foregroundStyle(Brand.textSoft)
+                }
+                BrandSlider(
+                    value: $volume,
+                    range: range,
+                    fill: isMuted ? Brand.muted : Brand.ignicao,
+                    accessibilityName: L10n.volume(of: name)
+                )
+            }
+
+            Button(action: onToggleMute) {
+                Image(systemName: isMuted ? "speaker.slash" : "speaker.wave.2")
+                    .font(.system(size: 15, weight: .regular))
+                    .foregroundStyle(isMuted ? Brand.poeira : Brand.lua)
+                    .frame(width: 20, height: 20)
+            }
+            .buttonStyle(BrandButtonStyle())
+            .padding(.horizontal, -14)
+            .accessibilityLabel(isMuted ? L10n.unmute(name) : L10n.mute(name))
+        }
+        .opacity(isMuted ? 0.6 : 1)
+    }
+}
+

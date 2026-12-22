@@ -1,17 +1,46 @@
 import AppKit
 import SwiftUI
 
+/// The pages of the panel. Each one knows the page it came from, so Back and Esc agree.
+enum PanelPage: Equatable {
+    case main
+    case preferences
+    /// The dock profile editor, below Preferences.
+    case dockProfiles
+    /// The app picker of one dock profile, below the editor.
+    case appPicker(profileID: UUID)
+
+    /// The page one level up, or nil on the main page, where Esc closes the panel.
+    var parent: PanelPage? {
+        switch self {
+        case .main: return nil
+        case .preferences: return .main
+        case .dockProfiles: return .preferences
+        case .appPicker: return .dockProfiles
+        }
+    }
+}
+
 /// UI state that outlives a single show/hide of the panel window.
 final class PanelState: ObservableObject {
-    @Published var showingPreferences = false
+    @Published var page = PanelPage.main
+    /// Whether the panel is on screen. The views stay alive while it is closed, so work done
+    /// on every refresh has to check this.
+    @Published var isVisible = false
     /// Kept here, not in the view, so coming back from the profile editor lands on the same tab.
     @Published var preferencesTab = PreferencesTab.general
-    /// The dock profile editor, a page below Preferences.
-    @Published var showingDockProfiles = false
     /// Room between the status item and the bottom of the screen, set each time the panel opens.
     @Published var availableHeight: CGFloat = 800
     /// Called with the panel content's size whenever it changes; the controller resizes the window.
     var onSizeChange: ((CGSize) -> Void)?
+
+    /// Goes one page up. Returns false on the main page, where there is nowhere to go.
+    @discardableResult
+    func goBack() -> Bool {
+        guard let parent = page.parent else { return false }
+        page = parent
+        return true
+    }
 }
 
 /// The menu bar panel: header, telemetry rings, mixer and footer (see the "Painel na
@@ -20,29 +49,26 @@ struct PanelView: View {
     @ObservedObject var service: SystemMonitorService
     @ObservedObject var state: PanelState
     @ObservedObject private var settings = AppSettings.shared
-    @ObservedObject private var appVolume = AppVolumeService.shared
-    @ObservedObject private var output = OutputVolumeService.shared
     @ObservedObject private var updater = UpdateService.shared
     @State private var inspectedMetric: TopProcessMetric?
     @State private var topProcesses: [ProcessEntry] = []
     @State private var loadingProcesses = false
 
-    private let maxVisibleMixerRows = 6
-
     var body: some View {
         Group {
-            if state.showingDockProfiles {
-                DockProfilesView(onBack: { state.showingDockProfiles = false })
-            } else if state.showingPreferences {
+            switch state.page {
+            case .main:
+                mainContent
+            case .preferences:
                 PreferencesView(
                     service: service,
                     tab: $state.preferencesTab,
                     maxScrollHeight: state.availableHeight - 40 - 64 - 64,   // panel padding, header, tab bar
-                    onBack: { state.showingPreferences = false },
-                    onOpenDockProfiles: { state.showingDockProfiles = true }
+                    onBack: { state.goBack() },
+                    onOpenDockProfiles: { state.page = .dockProfiles }
                 )
-            } else {
-                mainContent
+            case .dockProfiles, .appPicker:
+                DockProfilesView(state: state)
             }
         }
         .padding(20)
@@ -77,7 +103,7 @@ struct PanelView: View {
             }
 
             if settings.monitorAppVolume {
-                mixer
+                MixerView()
                 BrandDivider()
             }
 
@@ -365,128 +391,6 @@ struct PanelView: View {
         }
     }
 
-    // MARK: - Mixer
-
-    private var mixer: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                BrandLabel(L10n.mixer)
-                Spacer()
-                outputDeviceSelector
-            }
-            .padding(.bottom, 4)
-
-            if output.isAvailable {
-                MixerRow(
-                    initials: "Σ",
-                    name: L10n.mainOutput,
-                    volume: Binding(get: { output.volume }, set: { output.setVolume($0) }),
-                    range: 0...1,
-                    isMuted: output.isMuted,
-                    onToggleMute: { output.setMuted(!output.isMuted) }
-                )
-            }
-
-            if appVolume.isSupported {
-                let rows = appVolume.apps
-                if rows.isEmpty {
-                    Text(L10n.mixerEmpty)
-                        .font(Brand.sans(12))
-                        .foregroundStyle(Brand.poeira)
-                        .padding(.top, 4)
-                } else if rows.count > maxVisibleMixerRows {
-                    ScrollView { appRows(rows) }
-                        .frame(height: CGFloat(maxVisibleMixerRows) * 50)
-                } else {
-                    appRows(rows)
-                }
-            } else {
-                Text(L10n.mixerUnsupported)
-                    .font(Brand.sans(12))
-                    .foregroundStyle(Brand.poeira)
-                    .padding(.top, 4)
-            }
-
-            if let error = appVolume.error {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(L10n.appVolumeError(error))
-                        .font(Brand.sans(11))
-                        .foregroundStyle(Brand.ignicao)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Button(L10n.openSettings) { appVolume.openAudioCaptureSettings() }
-                        .buttonStyle(.plain)
-                        .font(Brand.sans(12, .medium))
-                        .foregroundStyle(Brand.lua)
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: 28)
-                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Brand.orbita, lineWidth: 1))
-                }
-                .padding(.top, 4)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var outputDeviceSelector: some View {
-        let title = output.deviceName ?? L10n.audioOutput
-        if output.outputDevices.count > 1 {
-            Menu {
-                ForEach(output.outputDevices) { device in
-                    Button {
-                        output.selectOutputDevice(device.id)
-                    } label: {
-                        if device.id == output.currentDeviceID {
-                            Label(device.name, systemImage: "checkmark")
-                        } else {
-                            Text(device.name)
-                        }
-                    }
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    Text(title)
-                        .font(Brand.sans(12))
-                        .foregroundStyle(Brand.poeira)
-                        .lineLimit(1)
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(Brand.poeira)
-                }
-            }
-            .menuStyle(.borderlessButton)
-            .fixedSize(horizontal: true, vertical: false)
-            .accessibilityLabel("\(L10n.selectAudioOutput): \(title)")
-        } else {
-            Text(title)
-                .font(Brand.sans(12))
-                .foregroundStyle(Brand.poeira)
-                .lineLimit(1)
-        }
-    }
-
-    private func appRows(_ apps: [AudioApp]) -> some View {
-        VStack(spacing: 6) {
-            ForEach(apps) { app in
-                MixerRow(
-                    initials: Self.initials(for: app.name),
-                    name: app.name,
-                    volume: Binding(
-                        get: { appVolume.volume(for: app.id) },
-                        set: { appVolume.setVolume($0, for: app.id) }
-                    ),
-                    range: 0...appVolume.activeMaxVolume,
-                    isMuted: appVolume.isMuted(app.id),
-                    onToggleMute: { appVolume.setMuted(!appVolume.isMuted(app.id), for: app.id) }
-                )
-            }
-        }
-    }
-
-    private static func initials(for name: String) -> String {
-        let word = name.split(separator: " ").last.map(String.init) ?? name
-        return String(word.prefix(2)).capitalized
-    }
-
     // MARK: - Footer
 
     private var footer: some View {
@@ -499,7 +403,7 @@ struct PanelView: View {
 
             HStack(spacing: 4) {
                 Button {
-                    state.showingPreferences = true
+                    state.page = .preferences
                 } label: {
                     HStack(spacing: 6) {
                         Text(L10n.preferences)
@@ -515,57 +419,3 @@ struct PanelView: View {
         }
     }
 }
-
-/// One mixer line: initials tile, name + value, slider and a mute button.
-struct MixerRow: View {
-    let initials: String
-    let name: String
-    @Binding var volume: Double
-    let range: ClosedRange<Double>
-    let isMuted: Bool
-    let onToggleMute: () -> Void
-
-    /// Not read, but observing it redraws the row (its texts) when the language changes.
-    @ObservedObject private var settings = AppSettings.shared
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Text(initials)
-                .font(Brand.mono(12, .medium))
-                .foregroundStyle(Brand.lua)
-                .frame(width: 32, height: 32)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Brand.orbita))
-
-            VStack(spacing: 8) {
-                HStack(spacing: 8) {
-                    Text(name)
-                        .font(Brand.sans(13, .medium))
-                        .foregroundStyle(Brand.lua)
-                        .lineLimit(1)
-                    Spacer()
-                    Text(isMuted ? L10n.muted : "\(Int(volume * 100))%")
-                        .font(Brand.mono(12))
-                        .foregroundStyle(Brand.textSoft)
-                }
-                BrandSlider(
-                    value: $volume,
-                    range: range,
-                    fill: isMuted ? Brand.muted : Brand.ignicao,
-                    accessibilityName: L10n.volume(of: name)
-                )
-            }
-
-            Button(action: onToggleMute) {
-                Image(systemName: isMuted ? "speaker.slash" : "speaker.wave.2")
-                    .font(.system(size: 15, weight: .regular))
-                    .foregroundStyle(isMuted ? Brand.poeira : Brand.lua)
-                    .frame(width: 20, height: 20)
-            }
-            .buttonStyle(BrandButtonStyle())
-            .padding(.horizontal, -14)
-            .accessibilityLabel(isMuted ? L10n.unmute(name) : L10n.mute(name))
-        }
-        .opacity(isMuted ? 0.6 : 1)
-    }
-}
-
