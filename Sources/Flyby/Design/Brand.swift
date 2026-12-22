@@ -196,7 +196,7 @@ struct TelemetryRing: View {
                     .font(Brand.mono(17, .medium))
                     .minimumScaleFactor(0.7)
                     .lineLimit(1)
-                    .frame(width: 58)
+                    .frame(width: 50)
             }
             .frame(width: 88, height: 88)
 
