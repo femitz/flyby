@@ -438,7 +438,8 @@ final class AppVolumeService: ObservableObject {
                 name: entry.app.localizedName ?? bundleID,
                 processObjectIDs: entry.objects,
                 isPlaying: entry.playing,
-                bundlePath: entry.app.bundleURL?.path
+                // Safari's /Applications entry is a symlink, whose icon has an alias badge.
+                bundlePath: entry.app.bundleURL?.resolvingSymlinksInPath().path
             )
         }
     }
