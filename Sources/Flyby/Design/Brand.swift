@@ -140,6 +140,8 @@ struct TelemetryRing: View {
     let label: String
     let detail: String
     var segments: Int? = nil
+    /// Nil for a ring that opens nothing; otherwise whether what it opens is showing.
+    var isExpanded: Bool? = nil
 
     private let radius: CGFloat = 34
 
@@ -199,7 +201,17 @@ struct TelemetryRing: View {
             .frame(width: 88, height: 88)
 
             VStack(spacing: 2) {
-                Text(label).font(Brand.sans(13, .medium))
+                Text(label)
+                    .font(Brand.sans(13, .medium))
+                    // An overlay, so the label stays centred like the ones without it.
+                    .overlay(alignment: .trailing) {
+                        if let isExpanded {
+                            Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                                .font(.system(size: 8, weight: .bold))
+                                .foregroundStyle(Brand.poeira)
+                                .offset(x: 12)
+                        }
+                    }
                 Text(detail)
                     .font(Brand.mono(11))
                     .foregroundStyle(Brand.poeira)

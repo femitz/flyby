@@ -134,6 +134,8 @@ struct PanelView: View {
                         .foregroundStyle(Brand.lua)
                 }
             }
+            .accessibilityElement(children: .combine)
+            .help(L10n.sinceBoot)
         }
     }
 
@@ -277,34 +279,43 @@ struct PanelView: View {
 
     @ViewBuilder
     private func ring(for metric: Metric) -> some View {
+        let selected = metric.inspectable.map { inspectedMetric == $0 }
         let content = TelemetryRing(
             fraction: metric.fraction,
             value: metric.value,
             label: metric.label,
             detail: metric.detail,
-            segments: metric.segments
+            segments: metric.segments,
+            isExpanded: selected
         )
-        if let inspectable = metric.inspectable {
-            let selected = inspectedMetric == inspectable
+        .padding(.vertical, 4)
+
+        if let inspectable = metric.inspectable, let selected {
             Button {
                 toggleInspection(inspectable)
             } label: {
-                content
-                    .padding(.vertical, 4)
-                    .background(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(selected ? Brand.vacuo : Color.clear)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(selected ? Brand.orbita : Color.clear, lineWidth: 1)
-                    )
-                    .contentShape(Rectangle())
+                content.modifier(InspectableSurface(isSelected: selected))
             }
             .buttonStyle(.plain)
+            .help(inspectable == .cpu ? L10n.showTopCPU : L10n.showTopMemory)
             .accessibilityAddTraits(selected ? .isSelected : [])
         } else {
-            content.padding(.vertical, 4)
+            content
+        }
+    }
+
+    /// The box behind a clickable ring: filled when its drawer is open, fainter under the pointer.
+    private struct InspectableSurface: ViewModifier {
+        let isSelected: Bool
+        @State private var hovering = false
+
+        func body(content: Content) -> some View {
+            let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+            content
+                .background(shape.fill(Brand.vacuo.opacity(isSelected ? 1 : hovering ? 0.5 : 0)))
+                .overlay(shape.strokeBorder(Brand.orbita.opacity(isSelected ? 1 : hovering ? 0.7 : 0), lineWidth: 1))
+                .contentShape(Rectangle())
+                .onHover { hovering = $0 }
         }
     }
 

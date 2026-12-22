@@ -54,6 +54,9 @@ enum L10n {
 
     static var telemetry: String { tr("Telemetria", "Telemetry") }
     static var missionTime: String { tr("Tempo de missão", "Mission time") }
+    static var sinceBoot: String { tr("Desde a última inicialização do Mac", "Since the Mac last started") }
+    static var showTopCPU: String { tr("Ver o que mais usa CPU", "See what's using the most CPU") }
+    static var showTopMemory: String { tr("Ver o que mais usa memória", "See what's using the most memory") }
     static var cores: String { tr("núcleos", "cores") }
     static var memory: String { tr("Memória", "Memory") }
     static var disk: String { tr("Disco", "Disk") }
