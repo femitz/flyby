@@ -27,6 +27,8 @@ final class PanelState: ObservableObject {
     /// Whether the panel is on screen. The views stay alive while it is closed, so work done
     /// on every refresh has to check this.
     @Published var isVisible = false
+    /// The ring whose process drawer is open.
+    @Published var inspectedMetric: TopProcessMetric?
     /// Kept here, not in the view, so coming back from the profile editor lands on the same tab.
     @Published var preferencesTab = PreferencesTab.general
     /// Room between the status item and the bottom of the screen, set each time the panel opens.
@@ -50,9 +52,8 @@ struct PanelView: View {
     @ObservedObject var state: PanelState
     @ObservedObject private var settings = AppSettings.shared
     @ObservedObject private var updater = UpdateService.shared
-    @State private var inspectedMetric: TopProcessMetric?
-    @State private var topProcesses: [ProcessEntry] = []
-    @State private var loadingProcesses = false
+    /// Nil until read, and again whenever nothing shows it, so old rows never reappear.
+    @State private var processes: ProcessSnapshot?
 
     var body: some View {
         Group {
@@ -77,6 +78,15 @@ struct PanelView: View {
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Brand.orbita, lineWidth: 1))
         .preferredColorScheme(.dark)
+        .onAppear { refreshProcesses() }
+        .onChange(of: needsProcesses) { needed in
+            if needed {
+                refreshProcesses()
+            } else {
+                processes = nil
+            }
+        }
+        .onReceive(service.didUpdate) { _ in refreshProcesses() }
         // Not a preference: on the macOS 27 SDK, onPreferenceChange at the root of this
         // hosting controller stopped firing after the first value, so Preferences never
         // got a taller window.
@@ -95,7 +105,7 @@ struct PanelView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     BrandLabel(L10n.telemetry)
                     telemetryRings
-                    if let metric = inspectedMetric {
+                    if let metric = state.inspectedMetric {
                         topProcessesDrawer(for: metric)
                     }
                 }
@@ -279,7 +289,7 @@ struct PanelView: View {
 
     @ViewBuilder
     private func ring(for metric: Metric) -> some View {
-        let selected = metric.inspectable.map { inspectedMetric == $0 }
+        let selected = metric.inspectable.map { state.inspectedMetric == $0 }
         let content = TelemetryRing(
             fraction: metric.fraction,
             value: metric.value,
@@ -320,24 +330,26 @@ struct PanelView: View {
     }
 
     private func toggleInspection(_ metric: TopProcessMetric) {
-        if inspectedMetric == metric {
-            inspectedMetric = nil
-            topProcesses = []
-            loadingProcesses = false
-            return
-        }
-        inspectedMetric = metric
-        loadingProcesses = true
+        state.inspectedMetric = state.inspectedMetric == metric ? nil : metric
+    }
+
+    /// `ps` runs only while something on screen shows its result.
+    private var needsProcesses: Bool {
+        state.isVisible && state.page == .main && state.inspectedMetric != nil
+    }
+
+    private func refreshProcesses() {
+        guard needsProcesses else { return }
         Task {
-            let result = await ProcessMonitor.topProcesses(for: metric, limit: 4)
-            guard inspectedMetric == metric else { return }
-            topProcesses = result
-            loadingProcesses = false
+            let result = await ProcessMonitor.snapshot()
+            guard needsProcesses else { return }
+            processes = result
         }
     }
 
     private func topProcessesDrawer(for metric: TopProcessMetric) -> some View {
         let locale = settings.language.locale
+        let rows = processes?[metric] ?? []
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 BrandLabel(metric == .cpu ? L10n.topCPU : L10n.topMemory)
@@ -356,17 +368,17 @@ struct PanelView: View {
                 .buttonStyle(.plain)
             }
 
-            if loadingProcesses && topProcesses.isEmpty {
+            if processes == nil {
                 Text(L10n.loadingProcesses)
                     .font(Brand.mono(11))
                     .foregroundStyle(Brand.poeira)
-            } else if topProcesses.isEmpty {
+            } else if rows.isEmpty {
                 Text(L10n.noActiveProcesses)
                     .font(Brand.mono(11))
                     .foregroundStyle(Brand.poeira)
             } else {
                 VStack(spacing: 5) {
-                    ForEach(topProcesses) { proc in
+                    ForEach(rows) { proc in
                         HStack(spacing: 8) {
                             Text(proc.name)
                                 .font(Brand.sans(12, .medium))
@@ -385,14 +397,6 @@ struct PanelView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Brand.vacuo))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Brand.orbita, lineWidth: 1))
-        .onReceive(service.didUpdate) { _ in
-            guard inspectedMetric == metric else { return }
-            Task {
-                let result = await ProcessMonitor.topProcesses(for: metric, limit: 4)
-                guard inspectedMetric == metric else { return }
-                topProcesses = result
-            }
-        }
     }
 
     private func formatProcessValue(_ proc: ProcessEntry, for metric: TopProcessMetric, locale: Locale) -> String {

@@ -14,12 +14,28 @@ struct ProcessEntry: Identifiable, Equatable, Sendable {
     let memoryBytes: UInt64
 }
 
+/// The top consumers of both metrics, read from a single `ps` run.
+struct ProcessSnapshot: Equatable, Sendable {
+    let cpu: [ProcessEntry]
+    let memory: [ProcessEntry]
+
+    subscript(metric: TopProcessMetric) -> [ProcessEntry] {
+        switch metric {
+        case .cpu: return cpu
+        case .memory: return memory
+        }
+    }
+}
+
 enum ProcessMonitor {
-    /// Fetches top processes off the main thread using `/bin/ps`.
-    nonisolated static func topProcesses(for metric: TopProcessMetric, limit: Int = 4) async -> [ProcessEntry] {
+    /// Reads the process list off the main thread using `/bin/ps`.
+    nonisolated static func snapshot(limit: Int = 4) async -> ProcessSnapshot {
         await Task.detached(priority: .userInitiated) {
             let output = runPS()
-            return topProcesses(fromPSOutput: output, for: metric, limit: limit)
+            return ProcessSnapshot(
+                cpu: topProcesses(fromPSOutput: output, for: .cpu, limit: limit),
+                memory: topProcesses(fromPSOutput: output, for: .memory, limit: limit)
+            )
         }.value
     }
 
